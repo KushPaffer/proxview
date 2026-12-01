@@ -13,5 +13,9 @@
         <file alias="i18n/de.json">i18n/de.json</file>
         <file alias="i18n/en.json">i18n/en.json</file>
         <file alias="skill/SKILL.md">skill/SKILL.md</file>
+        <file alias="bar/manifest.json">../bar/manifest.json</file>
+        <file alias="bar/BarWidget.qml">../bar/BarWidget.qml</file>
+        <file alias="bar/i18n/en.json">../bar/i18n/en.json</file>
+        <file alias="bar/i18n/de.json">../bar/i18n/de.json</file>
     </qresource>
 </RCC>

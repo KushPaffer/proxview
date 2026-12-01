@@ -57,19 +57,27 @@ void Poller::fetch() {
     if (m_building.agentConfigured)
         startAgent();
     if (m_node.isEmpty()) {
-        request("/nodes", [this](const QJsonValue &data) {
-            // A single server is the usual homelab; in a cluster, take the
-            // node the address belongs to if it's named that way, else the first.
-            const QJsonArray nodes = data.toArray();
-            for (const auto &n : nodes)
-                if (m_config.host.startsWith(n.toObject().value("node").toString() + "."))
-                    m_node = n.toObject().value("node").toString();
-            if (m_node.isEmpty() && !nodes.isEmpty())
-                m_node = nodes.first().toObject().value("node").toString();
-            if (m_node.isEmpty())
-                fail("permission", tr("The token can't see any node. Give it the PVEAuditor role on /."));
-            else
+        // In a cluster every node answers for all of them; the one marked
+        // local is the node at the address the user entered, the one to show.
+        request("/cluster/status", [this](const QJsonValue &data) {
+            for (const auto &entry : data.toArray()) {
+                const QJsonObject o = entry.toObject();
+                if (o.value("type").toString() == "node" && o.value("local").toInt() == 1)
+                    m_node = o.value("name").toString();
+            }
+            if (!m_node.isEmpty()) {
                 requestNodeData();
+                return;
+            }
+            request("/nodes", [this](const QJsonValue &nodes) {
+                const QJsonArray list = nodes.toArray();
+                if (!list.isEmpty())
+                    m_node = list.first().toObject().value("node").toString();
+                if (m_node.isEmpty())
+                    fail("permission", tr("The token can't see any node. Give it the PVEAuditor role on /."));
+                else
+                    requestNodeData();
+            });
         });
     } else {
         requestNodeData();
@@ -360,7 +368,11 @@ QString Poller::serverSetupScript(const QString &publicKey) {
                "cat > /usr/local/bin/proxview-stats <<'PROXVIEW_EOF'\n%1PROXVIEW_EOF\n"
                "chmod 755 /usr/local/bin/proxview-stats\n"
                "install -d -m 700 -o proxview -g proxview /var/lib/proxview/.ssh\n"
-               "echo 'restrict,command=\"/usr/local/bin/proxview-stats\" %2' > /var/lib/proxview/.ssh/authorized_keys\n"
+               // Appended, not overwritten, so a second desktop running
+               // ProxView doesn't lock out the first; running it twice is harmless.
+               "KEY='restrict,command=\"/usr/local/bin/proxview-stats\" %2'\n"
+               "touch /var/lib/proxview/.ssh/authorized_keys\n"
+               "grep -qxF \"$KEY\" /var/lib/proxview/.ssh/authorized_keys || printf '%s\\n' \"$KEY\" >> /var/lib/proxview/.ssh/authorized_keys\n"
                "chown proxview:proxview /var/lib/proxview/.ssh/authorized_keys\n"
                "chmod 600 /var/lib/proxview/.ssh/authorized_keys\n"
                "echo 'ProxView is set up.'\n")

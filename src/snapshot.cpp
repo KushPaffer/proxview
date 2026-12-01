@@ -110,8 +110,8 @@ QJsonArray groupSensors(const QJsonArray &temps) {
 }
 
 // Network shares that report the same size and the same use sit on one
-// pool, so they count once: ugreen-images, ugreen-backup, and
-// ugreen-entertainment become "Ugreen NAS" with the three shares listed.
+// pool, so they count once: tank-images, tank-backup, and
+// tank-media become "Tank NAS" with the three shares listed.
 QJsonArray mergeSharedPools(const QJsonArray &storages) {
     QJsonArray result;
     QList<QJsonArray> pools;

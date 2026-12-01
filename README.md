@@ -29,6 +29,18 @@ port is opened.
 The token secret and the SSH key live in `~/.config/proxview/`, readable
 only by you.
 
+## Install
+
+```sh
+git clone https://github.com/KushPaffer/proxview
+cd proxview
+bin/install            # builds and installs the package (makepkg -fsi)
+proxview bar install   # optional: the status icon in the Omarchy bar
+```
+
+It needs Qt 6 (base, declarative, wayland) and OpenSSH, all part of
+Omarchy. It runs on any Wayland or X11 desktop; the bar icon is Omarchy's.
+
 ## Setup
 
 1. Open ProxView and enter the server's address, then **Fetch certificate**
@@ -38,7 +50,26 @@ only by you.
    *Datacenter › Permissions › Add › API Token Permission*: path `/`, token
    `root@pam!proxview`, role `PVEAuditor`. Paste the token ID and secret.
 3. Optionally turn on **Read sensors over SSH**, copy the setup block, and
-   paste it once into the Proxmox shell as root.
+   paste it once into the Proxmox shell as root (*Node › Shell*). It
+   creates the user `proxview`, the script, and the key's entry, and adds
+   the key rather than replacing others, so several desktops can use it.
+   Running it again is harmless.
+
+**Clusters:** ProxView shows the node at the address you enter (its
+guests, storage, and sensors). For another node, enter that node's address.
+
+## Remove
+
+On the Proxmox server, as root:
+
+```sh
+userdel -r proxview
+rm /usr/local/bin/proxview-stats
+```
+
+Then delete the API token under *Datacenter › Permissions › API Tokens*.
+On the desktop: `sudo pacman -R proxview`, `rm -r ~/.config/proxview`, and
+`omarchy plugin remove kushpaffer.proxview` if you added the bar icon.
 
 ## Shortcuts
 
@@ -60,16 +91,25 @@ proxview status            # load, temperatures, guests, health
 proxview guests            # VMs and containers
 proxview services          # running and failed services (SSH)
 proxview server-script     # the block for the Proxmox shell
+proxview bar install       # the status icon in the Omarchy bar
 echo "$SECRET" | proxview setup --host 192.168.1.10 --token-id 'root@pam!proxview' --ssh
 proxview skill install     # agent skill for Claude Code
 ```
 
-## Bar widget
+## Bar icon
 
-`bar/` is an Omarchy shell plugin (`kushpaffer.proxview`). The package
-installs it to `/usr/share/proxview/bar`; copy it to
-`~/.config/omarchy/plugins/proxview` and add it with
-`omarchy bar put kushpaffer.proxview`.
+`proxview bar install` adds an Omarchy shell plugin
+(`kushpaffer.proxview`, source in `bar/`): a server icon in the bar's own
+color while all is well, the theme's accent under heavy load or with a
+failed service, and the urgent color when something is critical or the
+server is down. Hovering shows CPU, temperature, memory, graphics, guests,
+and what's wrong; a click opens ProxView.
+
+| Level | When |
+| --- | --- |
+| Busy | CPU ≥ 75 %, memory ≥ 85 %, CPU ≥ 75 °C, storage ≥ 85 % full, a failed service, or SSH unavailable |
+| Critical | CPU ≥ 90 %, memory ≥ 92 %, CPU ≥ 85 °C, graphics ≥ 90 °C, storage ≥ 95 % full |
+| Down | the API can't be reached, rejects the token, or shows a changed certificate |
 
 ## Build
 
