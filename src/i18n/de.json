@@ -10,6 +10,7 @@
     "other": "%1 von %n Nodes online"
   },
   "%1 rpm": "%1 U/min",
+  "%1 s": "%1 s",
   "%n failed": {
     "one": "%n fehlgeschlagen",
     "other": "%n fehlgeschlagen"
@@ -110,7 +111,9 @@
   "No graphics found": "Keine Grafik gefunden",
   "No sensor found": "Kein Sensor gefunden",
   "Node %1 is offline": "Node %1 ist offline",
+  "Nominal frequency": "Nennfrequenz",
   "Nominal input": "Nenn-Eingangsspannung",
+  "Nominal output": "Nenn-Ausgangsspannung",
   "Nominal voltage": "Nennspannung",
   "Not set up": "Nicht eingerichtet",
   "Offline": "Offline",
@@ -119,6 +122,7 @@
   "One pool, mounted as: %1": "Ein Pool, eingebunden als: %1",
   "Online": "Online",
   "Only running": "Nur laufende",
+  "Outlet": "Steckdose",
   "Output frequency": "Ausgangsfrequenz",
   "Output voltage": "Ausgangsspannung",
   "PVE %1 · Kernel %2 · up %3": "PVE %1 · Kernel %2 · läuft seit %3",
@@ -155,7 +159,9 @@
   "Show all": "Alle zeigen",
   "Show only running guests": "Nur laufende VMs und Container zeigen",
   "Show or hide shortcuts": "Tastenkürzel ein- oder ausblenden",
+  "Shuts down after": "Schaltet ab nach",
   "Standalone node": "Einzelner Node",
+  "Starts again after": "Startet wieder nach",
   "Status": "Status",
   "Storage": "Speicher",
   "Swap": "Swap",
@@ -178,6 +184,7 @@
   "Try again": "Erneut versuchen",
   "Type": "Typ",
   "UPS": "USV",
+  "UPS %1": "USV %1",
   "UPS battery low": "USV-Akku fast leer",
   "UPS details": "USV-Details",
   "UPS overloaded": "USV überlastet",
@@ -195,8 +202,11 @@
   "charging": "lädt",
   "discharging": "entlädt",
   "forced shutdown": "Zwangsabschaltung",
+  "load %1 %": "Last %1 %",
   "lowering voltage": "senkt Spannung",
   "max %1 MHz": "max. %1 MHz",
+  "muted": "stumm",
+  "no": "nein",
   "no quorum": "kein Quorum",
   "of %1 · %2 %": "von %1 · %2 %",
   "of %n thread(s)": {
@@ -204,6 +214,7 @@
     "other": "von %n Threads"
   },
   "off": "aus",
+  "on": "an",
   "on battery": "Akkubetrieb",
   "on mains": "Netzbetrieb",
   "overloaded": "überlastet",
@@ -218,5 +229,6 @@
   "stopped": "gestoppt",
   "this node": "dieser Node",
   "unavailable": "nicht verfügbar",
-  "up %1": "läuft seit %1"
+  "up %1": "läuft seit %1",
+  "yes": "ja"
 }

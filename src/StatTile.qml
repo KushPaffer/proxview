@@ -12,9 +12,12 @@ Rectangle {
     property real maximum: 100
     property real level: -1
     property string state_: "ok"
+    // A tile that opens more, like the UPS's details.
+    property bool clickable: false
+    signal clicked()
     readonly property color ink: state_ === "critical" ? "#ff6b6b" : state_ === "busy" ? "#f5a524" : theme.accent
 
-    color: "#1c1c22"
+    color: clickable && area.containsMouse ? "#23232a" : "#1c1c22"
     radius: Math.min(6, theme.radius)
     clip: true
 
@@ -68,5 +71,14 @@ Rectangle {
             color: tile.ink
             Behavior on width { NumberAnimation { duration: 400 } }
         }
+    }
+
+    MouseArea {
+        id: area
+        anchors.fill: parent
+        enabled: tile.clickable
+        hoverEnabled: true
+        cursorShape: tile.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: tile.clicked()
     }
 }

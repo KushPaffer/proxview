@@ -619,6 +619,15 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
 
     s.hardware = hardwareName(dmi);
     s.agentOutdated = !s.hostname.isEmpty() && dmi.isEmpty();
+    // The cluster list is built from the API first; the local node learns
+    // its model only now, from the script.
+    for (int i = 0; i < s.nodes.size(); ++i) {
+        QJsonObject n = s.nodes[i].toObject();
+        if (n.value("local").toBool() && !s.hardware.isEmpty()) {
+            n.insert("hardware", s.hardware);
+            s.nodes[i] = n;
+        }
+    }
     s.temps = temps;
     s.fans = fans;
     s.gpus = gpus;

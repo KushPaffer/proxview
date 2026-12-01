@@ -11,7 +11,6 @@
         <file alias="SetupPage.qml">SetupPage.qml</file>
         <file alias="Sparkline.qml">Sparkline.qml</file>
         <file alias="StatTile.qml">StatTile.qml</file>
-        <file alias="UpsCard.qml">UpsCard.qml</file>
         <file alias="UpsDetails.qml">UpsDetails.qml</file>
         <file alias="i18n/de.json">i18n/de.json</file>
         <file alias="i18n/en.json">i18n/en.json</file>

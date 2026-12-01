@@ -263,7 +263,9 @@ private slots:
         QCOMPARE(Parse::hardwareName({{"sys_vendor", "LENOVO"}, {"product_name", "LENOVO ThinkCentre"}}), QString("LENOVO ThinkCentre"));
         QCOMPARE(Parse::hardwareName({{"product_name", "To Be Filled By O.E.M."}}), QString());
         Snapshot s;
+        s.nodes = QJsonArray{QJsonObject{{"name", "pve"}, {"local", true}, {"hardware", ""}}};
         Parse::agent(s, "host\tpve\ndmi\tsys_vendor\tIntel Corporation\ndmi\tproduct_name\tNUC12WSHi7\n");
+        QCOMPARE(s.nodes[0].toObject().value("hardware").toString(), s.hardware);
         QCOMPARE(s.hardware, QString("Intel NUC12WSHi7"));
         QVERIFY(!s.agentOutdated);
         Parse::agent(s, "host\tpve\n");

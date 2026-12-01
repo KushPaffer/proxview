@@ -25,12 +25,14 @@ Rectangle {
             ["input.voltage", qsTr("Input voltage"), "V"], ["input.voltage.nominal", qsTr("Nominal input"), "V"],
             ["input.frequency", qsTr("Frequency"), "Hz"], ["input.transfer.low", qsTr("Switches to battery below"), "V"],
             ["input.transfer.high", qsTr("Switches to battery above"), "V"], ["output.voltage", qsTr("Output voltage"), "V"],
-            ["output.frequency", qsTr("Output frequency"), "Hz"], ["ups.load", qsTr("Load"), "%"],
+            ["output.voltage.nominal", qsTr("Nominal output"), "V"],
+            ["output.frequency", qsTr("Output frequency"), "Hz"], ["output.frequency.nominal", qsTr("Nominal frequency"), "Hz"], ["ups.load", qsTr("Load"), "%"],
             ["ups.realpower", qsTr("Power drawn"), "W"], ["ups.realpower.nominal", qsTr("Rated power"), "W"],
             ["ups.power.nominal", qsTr("Rated apparent power"), "VA"] ] },
         { group: qsTr("Device"), keys: [
             ["ups.status", qsTr("Status"), ""], ["device.mfr", qsTr("Maker"), ""], ["device.model", qsTr("Model"), ""],
-            ["ups.firmware", qsTr("Firmware"), ""], ["ups.mfr.date", qsTr("Made"), ""],
+            ["ups.firmware", qsTr("Firmware"), ""], ["outlet.1.status", qsTr("Outlet"), ""],
+            ["ups.delay.shutdown", qsTr("Shuts down after"), "s"], ["ups.delay.start", qsTr("Starts again after"), "s"], ["ups.mfr.date", qsTr("Made"), ""],
             ["ups.temperature", qsTr("Temperature"), "°C"], ["ups.beeper.status", qsTr("Beeper"), ""],
             ["ups.test.result", qsTr("Last self-test"), ""], ["driver.name", qsTr("Driver"), ""] ] }
     ]
@@ -38,10 +40,15 @@ Rectangle {
     function format(key, raw, unit) {
         if (unit === "s") {
             const seconds = Number(raw)
-            return isNaN(seconds) ? raw : win.duration(seconds)
+            if (isNaN(seconds)) return raw
+            return seconds < 120 ? qsTr("%1 s").arg(win.num(seconds, 0)) : win.duration(seconds)
         }
         if (key === "ups.status")
             return statusWords(raw)
+        const words = { on: qsTr("on"), off: qsTr("off"), enabled: qsTr("on"), disabled: qsTr("off"), muted: qsTr("muted"),
+                        yes: qsTr("yes"), no: qsTr("no") }
+        if (words[String(raw).toLowerCase()] !== undefined)
+            return words[String(raw).toLowerCase()]
         const n = Number(raw)
         if (unit !== "" && !isNaN(n))
             return win.num(n, n % 1 === 0 ? 0 : 1) + " " + unit
@@ -68,7 +75,12 @@ Rectangle {
             if (rows.length > 0)
                 result.push({ group: g.group, rows: rows })
         }
-        const rest = Object.keys(vars).filter(k => !used[k] && !k.startsWith("driver.parameter") && k !== "device.serial" && k !== "ups.serial").sort()
+        // Driver internals, USB ids, and serial numbers (kept off screenshots) stay out.
+        // Maker and model show under Device already, outlets beyond their state
+        // are wiring details.
+        const hidden = ["device.serial", "ups.serial", "ups.vendorid", "ups.productid", "device.type", "ups.type", "ups.mfr", "ups.model"]
+        const rest = Object.keys(vars).filter(k => !used[k] && !hidden.includes(k) && !k.startsWith("driver.")
+                                                   && !k.startsWith("ups.timer.") && !k.startsWith("outlet.")).sort()
         if (rest.length > 0)
             result.push({ group: qsTr("More"), rows: rest.map(k => ({ label: k, value: vars[k] })) })
         return result

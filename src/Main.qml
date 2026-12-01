@@ -289,16 +289,17 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 Layout.preferredHeight: 124
                 Layout.maximumHeight: 124
-                columns: 6
+                columns: 5 + win.upses.length
                 columnSpacing: 10
 
+                // Load and temperature of the same chip share one tile.
                 StatTile {
                     Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
                     label: qsTr("CPU")
-                    value: num(d.cpuPercent, 0) + " %"
+                    value: num(d.cpuPercent, 0) + " %" + (d.cpuTemp >= 0 ? "  ·  " + num(d.cpuTemp, 0) + " °C" : "")
                     detail: qsTr("%n thread(s)", "", d.cpus || 0) + " · " + d.cpuModel
                     history: d.history ? d.history.cpu : []
-                    state_: win.levelOf(["cpu"])
+                    state_: win.levelOf(["cpu", "temperature"])
                 }
                 StatTile {
                     Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
@@ -307,16 +308,6 @@ ApplicationWindow {
                     detail: qsTr("of %1 · %2 %").arg(win.bytes(d.memTotal)).arg(num(d.memTotal > 0 ? d.memUsed / d.memTotal * 100 : 0, 0))
                     history: d.history ? d.history.memory : []
                     state_: win.levelOf(["memory"])
-                }
-                StatTile {
-                    Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
-                    label: qsTr("CPU temperature")
-                    value: d.cpuTemp >= 0 ? num(d.cpuTemp, 0) + " °C" : "–"
-                    detail: d.cpuTemp >= 0 ? d.cpuTempSensor
-                          : d.agentConfigured ? (d.agentError || qsTr("No sensor found")) : qsTr("Needs the SSH key")
-                    history: backend.tempHistory
-                    maximum: 90
-                    state_: win.levelOf(["temperature"])
                 }
                 StatTile {
                     Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
@@ -352,6 +343,32 @@ ApplicationWindow {
                     detail: "↑ " + win.rate(d.netOut) + " · " + qsTr("average of the last minute")
                     history: d.history ? d.history.netIn : []
                     maximum: 1
+                }
+                // Each UPS: charge, mains or battery, runtime, draw; a click
+                // (or U) shows everything else it reports.
+                Repeater {
+                    model: win.upses
+                    delegate: StatTile {
+                        required property var modelData
+                        required property int index
+                        readonly property bool low: modelData.lowBattery || (modelData.onBattery && modelData.charge >= 0 && modelData.charge < 30)
+                        Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
+                        label: win.upses.length > 1 ? qsTr("UPS %1").arg(modelData.name) : qsTr("UPS")
+                        value: modelData.charge >= 0 ? num(modelData.charge, 0) + " %" : "–"
+                        detail: {
+                            const parts = [modelData.commLost ? qsTr("No connection") : low ? qsTr("Battery low")
+                                         : modelData.onBattery ? qsTr("On battery") : modelData.charging ? qsTr("Charging") : qsTr("On mains")]
+                            if (modelData.runtime >= 0) parts.push(win.duration(modelData.runtime))
+                            if (modelData.watts >= 0) parts.push(qsTr("%1 W").arg(num(modelData.watts, 0)))
+                            else if (modelData.load >= 0) parts.push(qsTr("load %1 %").arg(num(modelData.load, 0)))
+                            if (modelData.replaceBattery) parts.push(qsTr("Replace battery"))
+                            return parts.join(" · ")
+                        }
+                        level: modelData.charge >= 0 ? modelData.charge / 100 : -1
+                        state_: low || modelData.overload ? "critical" : modelData.onBattery || modelData.replaceBattery ? "busy" : "ok"
+                        clickable: true
+                        onClicked: win.detailsUps = index
+                    }
                 }
             }
 
@@ -580,28 +597,10 @@ ApplicationWindow {
                     }
                 }
 
-                // The UPS on top when there is one, the services below it.
-                ColumnLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    Layout.preferredWidth: 3
-                    spacing: 14
-
-                Repeater {
-                    model: win.upses
-                    delegate: UpsCard {
-                        required property var modelData
-                        required property int index
-                        Layout.fillWidth: true
-                        Layout.preferredHeight: 168
-                        ups: modelData
-                        onDetailsRequested: win.detailsUps = index
-                    }
-                }
-
                 CardBox {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
+                    Layout.preferredWidth: 3
                     title: qsTr("Services")
                     extras: Text {
                         visible: d.agentOk === true
@@ -659,7 +658,6 @@ ApplicationWindow {
                         }
                         Item { Layout.fillHeight: true }
                     }
-                }
                 }
             }
         }
