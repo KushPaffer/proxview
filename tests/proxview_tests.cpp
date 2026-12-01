@@ -202,6 +202,74 @@ private slots:
         QCOMPARE(Poller::formatFingerprint(QByteArray::fromHex("0aff10")), QString("0A:FF:10"));
     }
 
+    void listsAStandaloneNodeAsItsOwnCluster() {
+        Snapshot s = online();
+        s.cpu = 0.5;
+        s.cpus = 12;
+        s.cpuModel = "AMD Ryzen 5 7640HS";
+        s.hardware = "GMKtec NucBox K6";
+        const QJsonArray status = json("[{'type':'node','name':'pve','local':1,'online':1,'ip':'10.0.0.2'}]").array();
+        const QJsonArray resources = json("[{'type':'node','node':'pve','status':'online','cpu':0.1,'maxcpu':12,'mem':1,'maxmem':2},"
+                                          "{'type':'lxc','node':'pve','vmid':101,'status':'running'},"
+                                          "{'type':'qemu','node':'pve','vmid':100,'status':'stopped'}]").array();
+        Parse::cluster(s, status, resources, {});
+        QVERIFY(s.clusterName.isEmpty());
+        QCOMPARE(s.nodes.size(), 1);
+        const QJsonObject n = s.nodes[0].toObject();
+        QVERIFY(n.value("local").toBool());
+        QCOMPARE(n.value("cpuPercent").toDouble(), 50.0);  // the node's own, fresher reading
+        QCOMPARE(n.value("hardware").toString(), QString("GMKtec NucBox K6"));
+        QCOMPARE(n.value("containersRunning").toInt(), 1);
+        QCOMPARE(n.value("vms").toInt(), 1);
+        QCOMPARE(evaluate(s).level, QString("ok"));
+    }
+
+    void listsEveryNodeOfACluster() {
+        Snapshot s = online();
+        const QJsonArray status = json("[{'type':'cluster','name':'home','quorate':1,'nodes':3},"
+                                       "{'type':'node','name':'pve2','local':0,'online':1},"
+                                       "{'type':'node','name':'pve','local':1,'online':1},"
+                                       "{'type':'node','name':'pve3','local':0,'online':0}]").array();
+        const QJsonArray resources = json("[{'type':'node','node':'pve2','status':'online','cpu':0.25,'maxcpu':4,'mem':3,'maxmem':8},"
+                                          "{'type':'node','node':'pve3','status':'offline'},"
+                                          "{'type':'qemu','node':'pve2','vmid':200,'status':'running'}]").array();
+        const QJsonObject details{{"pve2", Parse::nodeDetails(json("{'cpuinfo':{'model':'Intel N100','cpus':4},"
+                                                                   "'pveversion':'pve-manager/9.1.0/abc'}").object())}};
+        Parse::cluster(s, status, resources, details);
+        QCOMPARE(s.clusterName, QString("home"));
+        QCOMPARE(s.nodes.size(), 3);
+        QCOMPARE(s.nodes[0].toObject().value("name").toString(), QString("pve"));
+        const QJsonObject second = s.nodes[1].toObject();
+        QCOMPARE(second.value("cpuPercent").toDouble(), 25.0);
+        QCOMPARE(second.value("cpuModel").toString(), QString("Intel N100"));
+        QCOMPARE(second.value("pveVersion").toString(), QString("9.1.0"));
+        QCOMPARE(second.value("vmsRunning").toInt(), 1);
+        QCOMPARE(s.nodes[2].toObject().value("cpuPercent").toDouble(), -1.0);
+        const Health h = evaluate(s);
+        QCOMPARE(h.level, QString("busy"));
+        QCOMPARE(h.reasons[0].toObject().value("name").toString(), QString("pve3"));
+
+        Parse::cluster(s, json("[{'type':'cluster','name':'home','quorate':0}]").array(), resources, details);
+        QCOMPARE(evaluate(s).level, QString("critical"));
+    }
+
+    void namesTheHardware() {
+        QCOMPARE(Parse::hardwareName({{"sys_vendor", "Micro-Star International Co., Ltd."}, {"product_name", "MS-01"}}),
+                 QString("Micro-Star International MS-01"));
+        // Placeholders fall back to the board.
+        QCOMPARE(Parse::hardwareName({{"sys_vendor", "Default string"}, {"product_name", "Default string"},
+                                      {"board_vendor", "GMKtec"}, {"board_name", "NucBox K6"}}),
+                 QString("GMKtec NucBox K6"));
+        QCOMPARE(Parse::hardwareName({{"sys_vendor", "LENOVO"}, {"product_name", "LENOVO ThinkCentre"}}), QString("LENOVO ThinkCentre"));
+        QCOMPARE(Parse::hardwareName({{"product_name", "To Be Filled By O.E.M."}}), QString());
+        Snapshot s;
+        Parse::agent(s, "host\tpve\ndmi\tsys_vendor\tIntel Corporation\ndmi\tproduct_name\tNUC12WSHi7\n");
+        QCOMPARE(s.hardware, QString("Intel NUC12WSHi7"));
+        QVERIFY(!s.agentOutdated);
+        Parse::agent(s, "host\tpve\n");
+        QVERIFY(s.agentOutdated);
+    }
+
     void reportsMissingSetupWithoutNetwork() {
         QTemporaryDir dir;
         Poller poller(dir.path());

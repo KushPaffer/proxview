@@ -29,6 +29,8 @@ void Poller::setConfig(const Config &config) {
         m_node.clear();
         m_rrd = QJsonArray();
         m_rrdAt = 0;
+        m_nodeDetails = QJsonObject();
+        m_remoteNodes.clear();
     }
 }
 
@@ -87,12 +89,21 @@ void Poller::fetch() {
 void Poller::requestNodeData() {
     m_building.node = m_node;
     const bool needRrd = QDateTime::currentSecsSinceEpoch() - m_rrdAt > 55;
+    // The other nodes' CPU model and version hardly change: once a minute.
+    const QStringList remotes = needRrd ? m_remoteNodes : QStringList();
     // The API chain counts as one; its parts share a counter of their own.
-    auto parts = std::make_shared<int>(needRrd ? 3 : 2);
-    auto partDone = [this, parts] {
+    auto parts = std::make_shared<int>(3 + (needRrd ? 1 : 0) + int(remotes.size()));
+    auto cluster = std::make_shared<QJsonArray>();
+    auto resources = std::make_shared<QJsonArray>();
+    auto partDone = [this, parts, cluster, resources] {
         // After a failure, fail() has already ended the API chain.
         if (--*parts == 0 && m_building.errorCode.isEmpty()) {
             Parse::rrd(m_building, m_rrd);
+            Parse::cluster(m_building, *cluster, *resources, m_nodeDetails);
+            m_remoteNodes.clear();
+            for (const auto &n : m_building.nodes)
+                if (!n.toObject().value("local").toBool() && n.toObject().value("online").toBool())
+                    m_remoteNodes << n.toObject().value("name").toString();
             m_building.online = m_building.errorCode.isEmpty();
             done();
         }
@@ -102,19 +113,30 @@ void Poller::requestNodeData() {
         Parse::nodeStatus(m_building, data.toObject());
         partDone();
     });
-    request("/cluster/resources", [this, partDone](const QJsonValue &data) {
-        Parse::resources(m_building, data.toArray());
+    request("/cluster/resources", [this, partDone, resources](const QJsonValue &data) {
+        *resources = data.toArray();
+        Parse::resources(m_building, *resources);
         partDone();
     });
+    request("/cluster/status", [partDone, cluster](const QJsonValue &data) {
+        *cluster = data.toArray();
+        partDone();
+    }, true);
     if (needRrd)
         request(node + "/rrddata?timeframe=hour&cf=AVERAGE", [this, partDone](const QJsonValue &data) {
             m_rrd = data.toArray();
             m_rrdAt = QDateTime::currentSecsSinceEpoch();
             partDone();
         });
+    for (const QString &name : remotes)
+        request("/nodes/" + QUrl::toPercentEncoding(name) + "/status", [this, partDone, name](const QJsonValue &data) {
+            if (data.isObject())
+                m_nodeDetails.insert(name, Parse::nodeDetails(data.toObject()));
+            partDone();
+        }, true);
 }
 
-void Poller::request(const QString &path, std::function<void(const QJsonValue &)> handle) {
+void Poller::request(const QString &path, std::function<void(const QJsonValue &)> handle, bool optional) {
     QUrl url;
     url.setScheme("https");
     url.setHost(m_config.host);
@@ -155,7 +177,7 @@ void Poller::request(const QString &path, std::function<void(const QJsonValue &)
             reply->abort();
         }
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, handle, matches, verified, mismatch] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, handle, matches, verified, mismatch, optional] {
         reply->deleteLater();
         if (!m_building.errorCode.isEmpty())  // an earlier part already failed
             return;
@@ -163,6 +185,10 @@ void Poller::request(const QString &path, std::function<void(const QJsonValue &)
         const bool carriesCertificate = !reply->sslConfiguration().peerCertificate().isNull();
         if (*mismatch || (carriesCertificate && !*verified && !matches(reply))) {
             fail("certificate", tr("The server's certificate changed. If you renewed it, confirm the new one in the settings."));
+            return;
+        }
+        if (optional && (status >= 400 || reply->error() != QNetworkReply::NoError)) {
+            handle(QJsonValue());
             return;
         }
         if (status == 401) {
@@ -312,6 +338,9 @@ QString Poller::statsScript() {
 # tab-separated lines. Read-only; the proxview SSH key can run nothing else.
 export LC_ALL=C
 printf 'host\t%s\n' "$(hostname)"
+for f in sys_vendor product_name board_vendor board_name; do
+  [ -r "/sys/class/dmi/id/$f" ] && printf 'dmi\t%s\t%s\n' "$f" "$(cat "/sys/class/dmi/id/$f" 2>/dev/null)"
+done
 for h in /sys/class/hwmon/hwmon*; do
   [ -d "$h" ] || continue
   chip=$(cat "$h/name" 2>/dev/null)

@@ -6,7 +6,7 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: win
     width: 1240
-    height: 820
+    height: 920
     minimumWidth: 1000
     minimumHeight: 680
     visible: true
@@ -104,6 +104,8 @@ ApplicationWindow {
         case "permission": return qsTr("The token lacks permission")
         case "certificate": return qsTr("The certificate changed")
         case "setup": return qsTr("Not set up")
+        case "node": return qsTr("Node %1 is offline").arg(r.name)
+        case "quorum": return qsTr("Cluster %1 has lost quorum").arg(r.name)
         }
         return qsTr("Server unreachable")
     }
@@ -338,6 +340,69 @@ ApplicationWindow {
                 }
             }
 
+            // The cluster: every node side by side, a standalone server as
+            // its one node.
+            ColumnLayout {
+                visible: !win.settingsOpen && win.hasData && d.online && (d.nodes || []).length > 0
+                Layout.fillWidth: true
+                spacing: 8
+
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: 10
+                    Text {
+                        text: d.cluster ? qsTr("Cluster %1").arg(d.cluster.name) : qsTr("Standalone node")
+                        color: "#8a8a93"
+                        font.pixelSize: 11
+                        font.weight: Font.DemiBold
+                        font.letterSpacing: 1.2
+                        font.capitalization: Font.AllUppercase
+                    }
+                    Text {
+                        text: {
+                            const nodes = d.nodes || []
+                            const up = nodes.filter(n => n.online).length
+                            let t = qsTr("%1 of %n node(s) online", "", nodes.length).arg(num(up, 0))
+                            if (d.cluster)
+                                t += " · " + (d.cluster.quorate ? qsTr("quorate") : qsTr("no quorum"))
+                            return t
+                        }
+                        color: d.cluster && !d.cluster.quorate ? win.danger : "#6f6f78"
+                        font.pixelSize: 12
+                    }
+                    Item { Layout.fillWidth: true }
+                    Text {
+                        visible: d.agentOutdated === true
+                        text: qsTr("Run the setup block on the server again to show the machine's model")
+                        color: "#6f6f78"
+                        font.pixelSize: 11
+                        elide: Text.ElideLeft
+                        Layout.maximumWidth: 520
+                    }
+                }
+
+                ListView {
+                    id: nodeList
+                    Layout.fillWidth: true
+                    Layout.preferredHeight: 112
+                    orientation: ListView.Horizontal
+                    spacing: 10
+                    clip: true
+                    boundsBehavior: Flickable.StopAtBounds
+                    model: d.nodes || []
+                    // Up to three share the width; more scroll sideways.
+                    readonly property real cardWidth: Math.max(300, (width - spacing * (Math.min(count, 3) - 1)) / Math.max(1, Math.min(count, 3)))
+                    delegate: NodeCard {
+                        required property var modelData
+                        node: modelData
+                        fmt: win
+                        width: nodeList.cardWidth
+                        height: nodeList.height
+                    }
+                    ScrollBar.horizontal: ScrollBar { policy: nodeList.contentWidth > nodeList.width ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff }
+                }
+            }
+
             RowLayout {
                 visible: !win.settingsOpen && win.hasData && d.online
                 Layout.fillWidth: true
@@ -414,10 +479,14 @@ ApplicationWindow {
                                     value: win.bytes(d.swapUsed) + " / " + win.bytes(d.swapTotal)
                                     level: d.swapTotal > 0 ? d.swapUsed / d.swapTotal : 0
                                 }
+                                // A count, not the list: every refresh brings a new
+                                // list, and a list model would rebuild the bars each
+                                // time. With a count they stay and only their values move.
                                 Repeater {
-                                    model: d.storages || []
+                                    model: (d.storages || []).length
                                     delegate: MeterBar {
-                                        required property var modelData
+                                        required property int index
+                                        readonly property var modelData: d.storages[index] || ({})
                                         Layout.fillWidth: true
                                         label: modelData.name
                                         detail: modelData.members

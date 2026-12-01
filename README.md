@@ -61,8 +61,12 @@ Omarchy. It runs on any Wayland or X11 desktop; the bar icon is Omarchy's.
    the key rather than replacing others, so several desktops can use it.
    Running it again is harmless.
 
-**Clusters:** ProxView shows the node at the address you enter (its
-guests, storage, and sensors). For another node, enter that node's address.
+**Clusters:** ProxView lists every node of the cluster, with whether it
+is online, what machine it is, its CPU and memory, and its guests. A
+standalone server shows up as its one node. Guests, storage, and sensors
+are those of the node at the address you enter; for another node's, enter
+that node's address. The machine's model comes from the setup block's
+script, so after updating ProxView, run the block once more.
 
 ## Remove
 
@@ -108,13 +112,15 @@ proxview skill install     # agent skill for Claude Code
 (`kushpaffer.proxview`, source in `bar/`): a server icon in the bar's own
 color while all is well, the theme's accent under heavy load or with a
 failed service, and the urgent color when something is critical or the
-server is down. Hovering shows CPU, temperature, memory, graphics, guests,
-and what's wrong; a click opens ProxView.
+server is down. A click opens a small overview like Omarchy's own popups
+(CPU and temperature, memory, guests, what's wrong, every cluster node);
+a right-click, or Enter in the
+overview, opens ProxView. A middle click refreshes.
 
 | Level | When |
 | --- | --- |
-| Busy | CPU ≥ 75 %, memory ≥ 85 %, CPU ≥ 75 °C, storage ≥ 85 % full, a failed service, or SSH unavailable |
-| Critical | CPU ≥ 90 %, memory ≥ 92 %, CPU ≥ 85 °C, graphics ≥ 90 °C, storage ≥ 95 % full |
+| Busy | CPU ≥ 75 %, memory ≥ 85 %, CPU ≥ 75 °C, storage ≥ 85 % full, a failed service, a cluster node offline, or SSH unavailable |
+| Critical | CPU ≥ 90 %, memory ≥ 92 %, CPU ≥ 85 °C, graphics ≥ 90 °C, storage ≥ 95 % full, the cluster without quorum |
 | Down | the API can't be reached, rejects the token, or shows a changed certificate |
 
 ## Build

@@ -46,7 +46,9 @@ signals:
     void finished();
 
 private:
-    void request(const QString &path, std::function<void(const QJsonValue &)> handle);
+    // optional: a failed answer hands null to handle instead of failing the
+    // whole snapshot (another node of the cluster may be down).
+    void request(const QString &path, std::function<void(const QJsonValue &)> handle, bool optional = false);
     void requestNodeData();
     void startAgent();
     void done();
@@ -59,6 +61,8 @@ private:
     Snapshot m_building, m_snapshot;
     int m_pending = 0;
     QJsonArray m_rrd;
+    QJsonObject m_nodeDetails;   // per remote node: CPU model, PVE version
+    QStringList m_remoteNodes;   // the other online nodes, from the last poll
     qint64 m_rrdAt = 0;
     QPointer<QProcess> m_ssh;
 };

@@ -286,11 +286,128 @@ void Parse::rrd(Snapshot &s, const QJsonArray &data) {
     s.history = QJsonObject{{"cpu", cpu}, {"memory", memory}, {"netIn", netIn}, {"netOut", netOut}};
 }
 
+QJsonObject Parse::nodeDetails(const QJsonObject &d) {
+    const QJsonObject info = d.value("cpuinfo").toObject();
+    return QJsonObject{
+        {"cpuModel", info.value("model").toString().simplified()},
+        {"cpus", info.value("cpus").toInt()},
+        {"pveVersion", d.value("pveversion").toString().section('/', 1, 1)},
+    };
+}
+
+void Parse::cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &resources, const QJsonObject &details) {
+    s.clusterName.clear();
+    s.quorate = true;
+
+    // What /cluster/resources says about each node, and its guests.
+    QHash<QString, QJsonObject> load;
+    QHash<QString, QList<int>> guests;  // vms, vms running, containers, containers running
+    for (const auto &value : resources) {
+        const QJsonObject r = value.toObject();
+        const QString type = r.value("type").toString(), node = r.value("node").toString();
+        if (type == "node") {
+            load.insert(node, r);
+        } else if ((type == "qemu" || type == "lxc") && r.value("template").toInt() != 1) {
+            QList<int> &c = guests[node];
+            if (c.isEmpty())
+                c = {0, 0, 0, 0};
+            const int base = type == "qemu" ? 0 : 2;
+            ++c[base];
+            c[base + 1] += r.value("status").toString() == "running";
+        }
+    }
+
+    // The member list: /cluster/status, or the resources when it is missing.
+    QList<QJsonObject> members;
+    for (const auto &value : status) {
+        const QJsonObject o = value.toObject();
+        const QString type = o.value("type").toString();
+        if (type == "cluster") {
+            s.clusterName = o.value("name").toString();
+            s.quorate = o.value("quorate").toInt(1) == 1;
+        } else if (type == "node") {
+            members.append(QJsonObject{
+                {"name", o.value("name").toString()},
+                {"ip", o.value("ip").toString()},
+                {"online", o.value("online").toInt() == 1},
+                {"local", o.value("local").toInt() == 1 || o.value("name").toString() == s.node},
+            });
+        }
+    }
+    if (members.isEmpty())
+        for (auto it = load.begin(); it != load.end(); ++it)
+            members.append(QJsonObject{
+                {"name", it.key()}, {"ip", QString()},
+                {"online", it.value().value("status").toString() == "online"},
+                {"local", it.key() == s.node},
+            });
+
+    std::sort(members.begin(), members.end(), [](const QJsonObject &a, const QJsonObject &b) {
+        return a.value("name").toString() < b.value("name").toString();
+    });
+
+    s.nodes = QJsonArray();
+    for (QJsonObject n : members) {
+        const QString name = n.value("name").toString();
+        const QJsonObject r = load.value(name);
+        const bool online = n.value("online").toBool();
+        const bool local = n.value("local").toBool();
+        const QJsonObject more = details.value(name).toObject();
+        const QList<int> g = guests.value(name, {0, 0, 0, 0});
+        // The node this window reads has fresher numbers of its own.
+        const double cpu = local && s.cpu >= 0 ? s.cpu : online ? number(r.value("cpu")) : -1;
+        n.insert("cpuPercent", cpu >= 0 ? round1(cpu * 100) : -1);
+        n.insert("cpus", local && s.cpus > 0 ? s.cpus : int(number(r.value("maxcpu"), 0)));
+        n.insert("memUsed", double(local && s.memTotal > 0 ? s.memUsed : online ? bytes(r.value("mem")) : 0));
+        n.insert("memTotal", double(local && s.memTotal > 0 ? s.memTotal : bytes(r.value("maxmem"))));
+        n.insert("uptime", local ? double(s.uptime) : online ? number(r.value("uptime"), 0) : 0);
+        n.insert("vms", g[0]);
+        n.insert("vmsRunning", g[1]);
+        n.insert("containers", g[2]);
+        n.insert("containersRunning", g[3]);
+        n.insert("cpuModel", local ? s.cpuModel : more.value("cpuModel").toString());
+        n.insert("pveVersion", local ? s.pveVersion : more.value("pveVersion").toString());
+        n.insert("hardware", local ? s.hardware : QString());
+        s.nodes.append(n);
+    }
+}
+
+QString Parse::hardwareName(const QHash<QString, QString> &dmi) {
+    // Mini PCs often leave the fields at the firmware's placeholders.
+    static const QRegularExpression placeholder(
+        R"(^(|default string|to be filled.*|system (product name|manufacturer|version)|o\.?e\.?m\.?|not (applicable|specified)|none|unknown|n/a|x\.x)$)",
+        QRegularExpression::CaseInsensitiveOption);
+    auto field = [&](const char *key) {
+        const QString v = dmi.value(key).simplified();
+        return placeholder.match(v).hasMatch() ? QString() : v;
+    };
+    // "Micro-Star International Co., Ltd." reads as "Micro-Star International".
+    auto maker = [](QString v) {
+        static const QRegularExpression suffix(
+            R"([,.]?\s+(co\.?,?\s*ltd\.?|corporation|corp\.?|inc\.?|ltd\.?|limited|gmbh|technology co.*|computer inc\.?)$)",
+            QRegularExpression::CaseInsensitiveOption);
+        for (int i = 0; i < 3; ++i)
+            v.remove(suffix);
+        return v.trimmed();
+    };
+    QString vendor = maker(field("sys_vendor")), product = field("product_name");
+    if (product.isEmpty()) {
+        vendor = maker(field("board_vendor"));
+        product = field("board_name");
+    }
+    if (product.isEmpty())
+        return {};
+    if (vendor.isEmpty() || product.startsWith(vendor, Qt::CaseInsensitive))
+        return product;
+    return vendor + " " + product;
+}
+
 void Parse::agent(Snapshot &s, const QByteArray &output) {
     QJsonArray temps, fans, services;
     QMap<QString, QJsonObject> cards;  // by drm card, in card order
     QList<QJsonObject> nvidia;
     QList<QJsonObject> failed, running;
+    QHash<QString, QString> dmi;
 
     // The script prints one hwmon device after another but not which, so a
     // new device starts when the chip name changes or a label repeats (two
@@ -305,6 +422,8 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
         const QString kind = f.value(0);
         if (kind == "host" && f.size() >= 2) {
             s.hostname = f[1].trimmed();
+        } else if (kind == "dmi" && f.size() >= 2) {
+            dmi.insert(f[1], f.mid(2).join('\t'));
         } else if (kind == "temp" && f.size() >= 4) {
             if (f[1] != deviceChip || deviceLabels.contains(f[2])) {
                 ++device;
@@ -397,6 +516,8 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
     for (const auto &svc : running)
         services.append(svc);
 
+    s.hardware = hardwareName(dmi);
+    s.agentOutdated = !s.hostname.isEmpty() && dmi.isEmpty();
     s.temps = temps;
     s.fans = fans;
     s.gpus = gpus;
@@ -448,6 +569,18 @@ Health evaluate(const Snapshot &s) {
         if (st.value("active").toBool() && st.value("total").toDouble() > 0)
             check("storage", st.value("used").toDouble() / st.value("total").toDouble() * 100, 85, 95,
                   st.value("name").toString());
+    }
+    // In a cluster: a node that dropped out, or the quorum lost with it.
+    if (!s.clusterName.isEmpty() && !s.quorate) {
+        worst = 2;
+        h.reasons.append(QJsonObject{{"code", "quorum"}, {"level", "critical"}, {"name", s.clusterName}});
+    }
+    for (const auto &value : s.nodes) {
+        const QJsonObject n = value.toObject();
+        if (!n.value("online").toBool()) {
+            worst = std::max(worst, 1);
+            h.reasons.append(QJsonObject{{"code", "node"}, {"level", "busy"}, {"name", n.value("name").toString()}});
+        }
     }
     int failed = 0;
     for (const auto &svc : s.services)
@@ -533,6 +666,11 @@ QJsonObject toJson(const Snapshot &s) {
         {"gpu", gpu},
         {"services", s.services},
         {"failedServices", failed},
+        {"hardware", s.hardware},
+        {"agentOutdated", s.agentOutdated},
+        {"cluster", s.clusterName.isEmpty() ? QJsonValue() : QJsonValue(QJsonObject{
+                                                  {"name", s.clusterName}, {"quorate", s.quorate}})},
+        {"nodes", s.nodes},
         {"health", QJsonObject{{"level", health.level}, {"reasons", health.reasons}}},
     };
 }

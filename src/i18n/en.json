@@ -1,11 +1,7 @@
 {
-  "%n service(s) failed": {
-    "one": "%n service failed",
-    "other": "%n services failed"
-  },
-  "%n thread(s)": {
-    "one": "%n thread",
-    "other": "%n threads"
+  "%1 of %n node(s) online": {
+    "one": "%1 of %n node online",
+    "other": "%1 of %n nodes online"
   },
   "%n failed": {
     "one": "%n failed",
@@ -19,8 +15,20 @@
     "one": "%n sensor",
     "other": "%n sensors"
   },
+  "%n service(s) failed": {
+    "one": "%n service failed",
+    "other": "%n services failed"
+  },
   "%n share(s)": {
     "one": "%n share",
     "other": "%n shares"
+  },
+  "%n thread(s)": {
+    "one": "%n thread",
+    "other": "%n threads"
+  },
+  "of %n thread(s)": {
+    "one": "of %n thread",
+    "other": "of %n threads"
   }
 }

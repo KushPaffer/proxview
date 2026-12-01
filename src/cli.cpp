@@ -76,8 +76,21 @@ int status(bool json) {
         return fail("not set up, run proxview setup or open the window", false);
     if (!s.online)
         return fail(s.error, false);
-    out << "Node      " << s.node << "  (PVE " << s.pveVersion << ", kernel " << s.kernel << ", up " << duration(s.uptime) << ")\n"
-        << "Health    " << o["health"].toObject()["level"].toString() << "\n"
+    out << "Node      " << s.node << "  (PVE " << s.pveVersion << ", kernel " << s.kernel << ", up " << duration(s.uptime) << ")\n";
+    if (!s.hardware.isEmpty())
+        out << "Hardware  " << s.hardware << "\n";
+    if (!s.clusterName.isEmpty())
+        out << "Cluster   " << s.clusterName << (s.quorate ? "" : "  NO QUORUM") << "\n";
+    if (s.nodes.size() > 1)
+        for (const auto &value : s.nodes) {
+            const QJsonObject n = value.toObject();
+            out << "  " << QString("%1").arg(n["name"].toString(), -14)
+                << (n["online"].toBool() ? QString("%1 % CPU  %2 of %3").arg(n["cpuPercent"].toDouble(), 5, 'f', 1)
+                                                .arg(gib(qint64(n["memUsed"].toDouble())), gib(qint64(n["memTotal"].toDouble())))
+                                         : QString("offline"))
+                << (n["local"].toBool() ? "  (this one)" : "") << "\n";
+        }
+    out << "Health    " << o["health"].toObject()["level"].toString() << "\n"
         << "CPU       " << QString::number(s.cpu * 100, 'f', 1) << " % of " << s.cpus << " threads, load "
         << s.load[0] << " " << s.load[1] << " " << s.load[2] << "\n"
         << "Memory    " << gib(s.memUsed) << " of " << gib(s.memTotal) << "\n";

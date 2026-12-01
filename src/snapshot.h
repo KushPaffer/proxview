@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QString>
@@ -36,6 +37,14 @@ struct Snapshot {
     QJsonArray sensorGroups;  // temps per device: kind, number, average, max, sensors
     double cpuTemp = -1;
     QString cpuTempSensor;
+    QString hardware;     // the machine's maker and model, from DMI
+    bool agentOutdated = false;  // the server runs a stats script from before DMI
+
+    // The cluster around the node: empty name for a standalone node, which
+    // still lists itself as the one node.
+    QString clusterName;
+    bool quorate = true;
+    QJsonArray nodes;     // name, local, online, ip, cpuPercent, mem…, guests, cpuModel, hardware
 };
 
 namespace Parse {
@@ -45,6 +54,13 @@ void nodeStatus(Snapshot &s, const QJsonObject &data);
 void resources(Snapshot &s, const QJsonArray &data);
 // GET /nodes/{node}/rrddata?timeframe=hour
 void rrd(Snapshot &s, const QJsonArray &data);
+// GET /cluster/status and /cluster/resources together: every node of the
+// cluster, with what the API knows about each. details holds, per remote
+// node name, what nodeDetails() made of its /nodes/{node}/status.
+void cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &resources, const QJsonObject &details);
+QJsonObject nodeDetails(const QJsonObject &status);
+// The machine's maker and model from DMI fields, without placeholders.
+QString hardwareName(const QHash<QString, QString> &dmi);
 // The output of proxview-stats on the server, tab-separated lines.
 void agent(Snapshot &s, const QByteArray &output);
 }

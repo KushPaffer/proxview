@@ -13,6 +13,10 @@ ColumnLayout {
     property bool dimmed: false
     // Shown on hover, e.g. which shares a NAS pool is mounted as.
     property string hint
+    property bool settled: false
+    Component.onCompleted: Qt.callLater(() => meter.settled = true)
+    onWidthChanged: { settled = false; settleTimer.restart() }
+    Timer { id: settleTimer; interval: 100; onTriggered: meter.settled = true }
     readonly property color ink: level >= 0.95 ? "#ff6b6b" : level >= 0.85 ? "#f5a524" : theme.accent
 
     spacing: 4
@@ -49,7 +53,12 @@ ColumnLayout {
             height: parent.height
             radius: parent.radius
             color: meter.ink
-            Behavior on width { NumberAnimation { duration: 400 } }
+            // Only real changes glide; a bar that just appeared or whose
+            // card was resized takes its width at once.
+            Behavior on width {
+                enabled: meter.settled
+                NumberAnimation { duration: 400; easing.type: Easing.OutCubic }
+            }
         }
     }
 
