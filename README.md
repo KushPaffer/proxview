@@ -1,10 +1,11 @@
 # ProxView
 
 Your Proxmox server at a glance: CPU, memory, temperatures, graphics load,
-network, storage, every VM and container, and the host's services, in one
-window that follows the Omarchy theme and language. A small server icon in
-the Omarchy bar turns amber under heavy load and red when something is
-critical or the server is down, and shows the numbers when you hover it.
+network, storage, every VM and container, the UPS, and the host's services,
+in one window that follows the Omarchy theme and language. A small server
+icon in the Omarchy bar turns amber under heavy load or on a power cut and
+red when something is critical or the server is down, and opens an overview
+on click.
 
 ![ProxView showing a Proxmox node with three running guests](screenshot.png)
 
@@ -20,11 +21,19 @@ port is opened.
   *Node › System › Certificates*. A changed certificate stops it before the
   token is sent.
 - **SSH** (optional) for what the API doesn't report: temperatures, fans,
-  graphics load and VRAM, and running or failed systemd services. ProxView
+  graphics load and VRAM, the UPS, and running or failed systemd services. ProxView
   logs in as its own unprivileged user `proxview`, which has no password and
   whose key is restricted (`restrict,command=…`) to one read-only script,
   `/usr/local/bin/proxview-stats`. The host key is pinned on first contact,
   and one shared connection carries the polls.
+
+The UPS comes from the daemon already watching it on the server: every UPS
+that Network UPS Tools serves there (`upsc`), or apcupsd's (`apcaccess`).
+Both only ask the local daemon, so no UPS port is opened to the network. The
+window shows charge, whether it runs on mains or battery, runtime, and load,
+with everything else the UPS reports behind *Details* (or `U`). If ProxView
+sees NUT or apcupsd running but no UPS lines, it asks you to run the setup
+block again, which updates the script.
 
 The token secret and the SSH key live in `~/.config/proxview/`, readable
 only by you.
@@ -88,6 +97,7 @@ On the desktop: `sudo pacman -R proxview`, `rm -r ~/.config/proxview`, and
 | Space, R | Refresh now |
 | S | Connection settings |
 | G | Show only running guests |
+| U | UPS details |
 | ? | Show or hide shortcuts |
 | Esc | Close the overlay or settings |
 | Q | Quit |
@@ -113,14 +123,15 @@ proxview skill install     # agent skill for Claude Code
 color while all is well, the theme's accent under heavy load or with a
 failed service, and the urgent color when something is critical or the
 server is down. A click opens a small overview like Omarchy's own popups
-(CPU and temperature, memory, guests, what's wrong, every cluster node);
+(CPU and temperature, memory, guests, the UPS, what's wrong, every cluster
+node);
 a right-click, or Enter in the
 overview, opens ProxView. A middle click refreshes.
 
 | Level | When |
 | --- | --- |
-| Busy | CPU ≥ 75 %, memory ≥ 85 %, CPU ≥ 75 °C, storage ≥ 85 % full, a failed service, a cluster node offline, or SSH unavailable |
-| Critical | CPU ≥ 90 %, memory ≥ 92 %, CPU ≥ 85 °C, graphics ≥ 90 °C, storage ≥ 95 % full, the cluster without quorum |
+| Busy | CPU ≥ 75 %, memory ≥ 85 %, CPU ≥ 75 °C, storage ≥ 85 % full, a failed service, a cluster node offline, SSH unavailable, a UPS on battery (power cut), or a UPS asking for a new battery |
+| Critical | CPU ≥ 90 %, memory ≥ 92 %, CPU ≥ 85 °C, graphics ≥ 90 °C, storage ≥ 95 % full, the cluster without quorum, a UPS battery low (or under 30 % on battery), or a UPS overloaded |
 | Down | the API can't be reached, rejects the token, or shows a changed certificate |
 
 ## Build

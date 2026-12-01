@@ -41,5 +41,18 @@
   "nodeLoad": "CPU %1 % · RAM %2 %",
   "guestsShort": "VMs %1 · CT %2 laufen",
   "popupHint": "Rechtsklick aufs Icon öffnet ProxView",
-  "setupHint": "Rechtsklick aufs Icon öffnet ProxView, dort verbindest du deinen Server."
+  "setupHint": "Rechtsklick aufs Icon öffnet ProxView, dort verbindest du deinen Server.",
+  "level.powerCut": "Stromausfall",
+  "reason.upsBattery": "Stromausfall: USV läuft auf Akku",
+  "reason.upsBatteryCharge": "Stromausfall: USV läuft auf Akku, %1 %",
+  "reason.upsLow": "USV-Akku fast leer",
+  "reason.upsOverload": "USV überlastet",
+  "reason.upsReplace": "Der USV-Akku sollte getauscht werden",
+  "upsLabel": "USV",
+  "upsNamed": "USV %1",
+  "ups.mains": "Netz",
+  "ups.battery": "Akku",
+  "ups.charging": "lädt",
+  "ups.low": "Akku fast leer",
+  "ups.load": "Last %1 %"
 }

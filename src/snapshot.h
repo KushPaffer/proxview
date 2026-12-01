@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QMap>
 #include <QString>
 
 // Everything ProxView knows about the server at one moment: the Proxmox API
@@ -39,6 +40,10 @@ struct Snapshot {
     QString cpuTempSensor;
     QString hardware;     // the machine's maker and model, from DMI
     bool agentOutdated = false;  // the server runs a stats script from before DMI
+    // Every UPS the server's NUT or apcupsd reports: name, source, model,
+    // status flags, charge, runtime, load, voltages, and every raw variable.
+    QJsonArray upses;
+    bool upsOutdated = false;    // NUT or apcupsd runs, but the script predates UPS lines
 
     // The cluster around the node: empty name for a standalone node, which
     // still lists itself as the one node.
@@ -63,6 +68,9 @@ QJsonObject nodeDetails(const QJsonObject &status);
 QString hardwareName(const QHash<QString, QString> &dmi);
 // The output of proxview-stats on the server, tab-separated lines.
 void agent(Snapshot &s, const QByteArray &output);
+// One UPS from its NUT variables (upsc), or apcupsd's fields mapped to them.
+QJsonObject ups(const QString &name, const QString &source, const QMap<QString, QString> &vars);
+QMap<QString, QString> apcToNut(const QMap<QString, QString> &apc);
 }
 
 // ok, busy, critical, down, or setup, with the reasons behind it.

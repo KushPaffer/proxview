@@ -1,6 +1,6 @@
 ---
 name: proxview
-description: Read the user's Proxmox homelab server with the proxview command — CPU, memory, temperatures, graphics load, storage, VMs and containers, and systemd services. Use when asked how the Proxmox server, homelab, a VM, or a container is doing, or whether something on it is down.
+description: Read the user's Proxmox homelab server with the proxview command — CPU, memory, temperatures, graphics load, storage, VMs and containers, systemd services, and the UPS. Use when asked how the Proxmox server, homelab, a VM, a container, or the UPS is doing, or whether something on it is down.
 ---
 
 # proxview
@@ -11,8 +11,11 @@ It only reads; it cannot start, stop, or change anything. Every command takes
 
 - `proxview status --json` — node, PVE and kernel version, uptime, CPU %,
   load, memory, swap, root disk, CPU temperature, GPU, network rate,
-  storages, guest counts, failed services, and `health` (`level` is ok, busy,
-  critical, down, or setup, with `reasons`). When the server is down it still
+  storages, guest counts, failed services, `upses` (each UPS from NUT or
+  apcupsd: `charge` %, `runtime` s, `load` %, `watts`, `onBattery`,
+  `lowBattery`, voltages, and every raw variable in `vars`), and `health`
+  (`level` is ok, busy, critical, down, or setup, with `reasons`; a UPS on
+  battery, i.e. a power cut, is `upsBattery`). When the server is down it still
   prints the JSON with `online: false`, and exits 1.
 - `proxview guests --json` — every VM (`qemu`) and container (`lxc`) with
   status, CPU %, memory, disk, and uptime.

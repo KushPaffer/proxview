@@ -2,9 +2,9 @@
   "schemaVersion": 1,
   "id": "kushpaffer.proxview",
   "name": "ProxView",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "author": "kushpaffer",
-  "description": "Server icon for your Proxmox server: changes color under heavy load or when the server is down, opens an overview of the server and its cluster nodes on click, and ProxView on right-click.",
+  "description": "Server icon for your Proxmox server: changes color under heavy load, on a power cut, or when the server is down, opens an overview of the server, its UPS, and its cluster nodes on click, and ProxView on right-click.",
   "kinds": [
     "bar-widget"
   ],

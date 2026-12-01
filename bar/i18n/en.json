@@ -41,5 +41,18 @@
   "nodeLoad": "CPU %1 % · RAM %2 %",
   "guestsShort": "VMs %1 · CT %2 running",
   "popupHint": "Right-click the icon to open ProxView",
-  "setupHint": "Right-click the icon to open ProxView and connect your server."
+  "setupHint": "Right-click the icon to open ProxView and connect your server.",
+  "level.powerCut": "Power cut",
+  "reason.upsBattery": "Power cut: UPS on battery",
+  "reason.upsBatteryCharge": "Power cut: UPS on battery, %1 %",
+  "reason.upsLow": "UPS battery low",
+  "reason.upsOverload": "UPS overloaded",
+  "reason.upsReplace": "Replace the UPS battery",
+  "upsLabel": "UPS",
+  "upsNamed": "UPS %1",
+  "ups.mains": "mains",
+  "ups.battery": "battery",
+  "ups.charging": "charging",
+  "ups.low": "battery low",
+  "ups.load": "load %1 %"
 }

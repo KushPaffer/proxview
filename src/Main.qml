@@ -26,10 +26,12 @@ ApplicationWindow {
     readonly property var gpu: hasData && d.gpu ? d.gpu : ({})
     readonly property var guests: hasData ? d.guests.filter(g => !win.runningOnly || g.status === "running") : []
     readonly property int failedServices: hasData ? d.failedServices : 0
+    readonly property var upses: hasData && d.agentOk && d.upses ? d.upses : []
 
     property bool helpVisible: false
     property bool settingsOpen: !backend.configured
     property bool runningOnly: false
+    property int detailsUps: -1   // which UPS's details are open, -1 none
 
     // Numbers follow the Omarchy language's separators; reading
     // translator.language makes bindings re-render when it changes.
@@ -106,6 +108,11 @@ ApplicationWindow {
         case "setup": return qsTr("Not set up")
         case "node": return qsTr("Node %1 is offline").arg(r.name)
         case "quorum": return qsTr("Cluster %1 has lost quorum").arg(r.name)
+        case "upsBattery": return r.value !== undefined ? qsTr("Power cut: UPS on battery, %1 %").arg(num(r.value, 0))
+                                                        : qsTr("Power cut: UPS on battery")
+        case "upsLow": return qsTr("UPS battery low")
+        case "upsOverload": return qsTr("UPS overloaded")
+        case "upsReplace": return qsTr("Replace the UPS battery")
         }
         return qsTr("Server unreachable")
     }
@@ -113,8 +120,13 @@ ApplicationWindow {
     Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
     Shortcut {
         sequence: "Esc"; context: Qt.ApplicationShortcut
-        enabled: win.helpVisible || (win.settingsOpen && backend.configured)
-        onActivated: win.helpVisible ? win.helpVisible = false : win.settingsOpen = false
+        enabled: win.helpVisible || win.detailsUps >= 0 || (win.settingsOpen && backend.configured)
+        onActivated: win.helpVisible ? win.helpVisible = false
+                   : win.detailsUps >= 0 ? win.detailsUps = -1 : win.settingsOpen = false
+    }
+    Shortcut {
+        sequence: "U"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen && win.upses.length > 0
+        onActivated: win.detailsUps = win.detailsUps >= 0 ? -1 : 0
     }
     Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen; onActivated: Qt.quit() }
     Shortcut { sequences: ["Space", "R"]; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen; onActivated: backend.refresh() }
@@ -172,7 +184,10 @@ ApplicationWindow {
                             color: win.levelColor(win.health.level)
                         }
                         Text {
-                            text: win.hasData ? win.levelText(win.health.level) : qsTr("Connecting…")
+                            // A power cut names itself rather than "under load".
+                            text: !win.hasData ? qsTr("Connecting…")
+                                : win.levelOf(["upsBattery", "upsLow"]) !== "ok" && win.levelOf(["cpu", "memory", "temperature", "gpuTemperature", "storage", "node", "quorum", "services", "agent"]) === "ok"
+                                  ? qsTr("Power cut") : win.levelText(win.health.level)
                             color: win.levelColor(win.health.level)
                             font.pixelSize: 12
                             font.weight: Font.DemiBold
@@ -372,8 +387,9 @@ ApplicationWindow {
                     }
                     Item { Layout.fillWidth: true }
                     Text {
-                        visible: d.agentOutdated === true
-                        text: qsTr("Run the setup block on the server again to show the machine's model")
+                        visible: d.agentOutdated === true || d.upsOutdated === true
+                        text: d.upsOutdated === true ? qsTr("Run the setup block on the server again to show the UPS")
+                                                     : qsTr("Run the setup block on the server again to show the machine's model")
                         color: "#6f6f78"
                         font.pixelSize: 11
                         elide: Text.ElideLeft
@@ -564,10 +580,28 @@ ApplicationWindow {
                     }
                 }
 
-                CardBox {
+                // The UPS on top when there is one, the services below it.
+                ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true
                     Layout.preferredWidth: 3
+                    spacing: 14
+
+                Repeater {
+                    model: win.upses
+                    delegate: UpsCard {
+                        required property var modelData
+                        required property int index
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 168
+                        ups: modelData
+                        onDetailsRequested: win.detailsUps = index
+                    }
+                }
+
+                CardBox {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
                     title: qsTr("Services")
                     extras: Text {
                         visible: d.agentOk === true
@@ -626,7 +660,15 @@ ApplicationWindow {
                         Item { Layout.fillHeight: true }
                     }
                 }
+                }
             }
+        }
+
+        UpsDetails {
+            anchors.fill: parent
+            visible: win.detailsUps >= 0 && win.detailsUps < win.upses.length
+            ups: visible ? win.upses[win.detailsUps] : ({})
+            onClose: win.detailsUps = -1
         }
 
         HelpOverlay {

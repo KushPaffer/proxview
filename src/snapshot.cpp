@@ -402,7 +402,89 @@ QString Parse::hardwareName(const QHash<QString, QString> &dmi) {
     return vendor + " " + product;
 }
 
+QMap<QString, QString> Parse::apcToNut(const QMap<QString, QString> &apc) {
+    // apcupsd writes "100.0 Percent", "45.0 Minutes", "230.0 Volts".
+    auto lead = [&](const QString &key) {
+        const auto m = QRegularExpression(R"(^\s*(-?[0-9.]+))").match(apc.value(key));
+        return m.hasMatch() ? m.captured(1) : QString();
+    };
+    static const QHash<QString, QString> flags{
+        {"ONLINE", "OL"}, {"ONBATT", "OB"}, {"LOWBATT", "LB"}, {"REPLACEBATT", "RB"},
+        {"OVERLOAD", "OVER"}, {"CAL", "CAL"}, {"TRIM", "TRIM"}, {"BOOST", "BOOST"}, {"COMMLOST", "COMMLOST"}};
+    QStringList status;
+    for (const auto &word : apc.value("STATUS").split(' ', Qt::SkipEmptyParts))
+        if (flags.contains(word))
+            status << flags.value(word);
+    QMap<QString, QString> nut;
+    auto put = [&](const char *key, const QString &value) {
+        if (!value.isEmpty())
+            nut.insert(key, value);
+    };
+    put("ups.status", status.join(' '));
+    put("battery.charge", lead("BCHARGE"));
+    const QString minutes = lead("TIMELEFT");
+    put("battery.runtime", minutes.isEmpty() ? QString() : QString::number(qRound(minutes.toDouble() * 60)));
+    put("ups.load", lead("LOADPCT"));
+    put("input.voltage", lead("LINEV"));
+    put("output.voltage", lead("OUTPUTV"));
+    put("battery.voltage", lead("BATTV"));
+    put("input.frequency", lead("LINEFREQ"));
+    put("ups.temperature", lead("ITEMP"));
+    put("ups.realpower.nominal", lead("NOMPOWER"));
+    put("device.model", apc.value("MODEL"));
+    put("battery.date", apc.value("BATTDATE"));
+    put("ups.test.result", apc.value("SELFTEST"));
+    return nut;
+}
+
+QJsonObject Parse::ups(const QString &name, const QString &source, const QMap<QString, QString> &vars) {
+    auto number = [&](const QString &key) {
+        bool ok = false;
+        const double d = vars.value(key).toDouble(&ok);
+        return ok ? d : -1.0;
+    };
+    const QStringList status = vars.value("ups.status").split(' ', Qt::SkipEmptyParts);
+    QString model = vars.value("device.model", vars.value("ups.model")).trimmed();
+    const QString maker = vars.value("device.mfr", vars.value("ups.mfr")).trimmed();
+    if (!maker.isEmpty() && !model.startsWith(maker, Qt::CaseInsensitive))
+        model = (maker + " " + model).trimmed();
+
+    // Watts drawn: measured when the UPS reports it, else its load share of
+    // the nominal power.
+    const double load = number("ups.load");
+    double watts = number("ups.realpower");
+    if (watts < 0 && load >= 0 && number("ups.realpower.nominal") > 0)
+        watts = load / 100.0 * number("ups.realpower.nominal");
+
+    QJsonObject raw;
+    for (auto it = vars.begin(); it != vars.end(); ++it)
+        raw.insert(it.key(), it.value());
+    return QJsonObject{
+        {"name", name},
+        {"source", source},
+        {"model", model},
+        {"status", QJsonArray::fromStringList(status)},
+        {"onBattery", status.contains("OB")},
+        {"lowBattery", status.contains("LB")},
+        {"charging", status.contains("CHRG")},
+        {"replaceBattery", status.contains("RB")},
+        {"overload", status.contains("OVER")},
+        {"commLost", status.contains("COMMLOST") || status.isEmpty()},
+        {"charge", number("battery.charge")},
+        {"runtime", number("battery.runtime")},
+        {"load", load},
+        {"watts", watts >= 0 ? round1(watts) : -1},
+        {"inputVoltage", number("input.voltage")},
+        {"outputVoltage", number("output.voltage")},
+        {"batteryVoltage", number("battery.voltage")},
+        {"temperature", number("ups.temperature")},
+        {"vars", raw},
+    };
+}
+
 void Parse::agent(Snapshot &s, const QByteArray &output) {
+    QMap<QString, QMap<QString, QString>> nutUps;  // by UPS name, in name order
+    QMap<QString, QString> apc;
     QJsonArray temps, fans, services;
     QMap<QString, QJsonObject> cards;  // by drm card, in card order
     QList<QJsonObject> nvidia;
@@ -450,6 +532,10 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
                 {"busy", value(3)}, {"vramUsed", value(4) * 1048576}, {"vramTotal", value(5) * 1048576},
                 {"temp", value(6)}, {"freq", -1}, {"freqMax", -1}, {"passthrough", false},
             });
+        } else if (kind == "ups" && f.size() >= 4) {
+            nutUps[f[1]].insert(f[2].trimmed(), f.mid(3).join('\t').trimmed());
+        } else if (kind == "apc" && f.size() >= 3) {
+            apc.insert(f[1].trimmed(), f.mid(2).join('\t').trimmed());
         } else if (kind == "svc" && f.size() >= 3) {
             const QJsonObject svc{{"state", f[1]}, {"unit", f[2]}, {"description", f.value(3).trimmed()}};
             (f[1] == "failed" ? failed : running).append(svc);
@@ -516,6 +602,21 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
     for (const auto &svc : running)
         services.append(svc);
 
+    QJsonArray upses;
+    for (auto it = nutUps.begin(); it != nutUps.end(); ++it)
+        upses.append(ups(it.key(), "nut", it.value()));
+    if (!apc.isEmpty())
+        upses.append(ups(apc.value("UPSNAME", "apcupsd"), "apcupsd", apcToNut(apc)));
+    // A UPS daemon runs but the script sent no UPS lines: it is older than
+    // UPS support (or the daemon refused), so the setup block needs a re-run.
+    bool upsDaemon = false;
+    for (const auto &svc : running) {
+        const QString unit = svc.value("unit").toString();
+        upsDaemon = upsDaemon || unit.startsWith("nut-server") || unit.startsWith("apcupsd");
+    }
+    s.upses = upses;
+    s.upsOutdated = upsDaemon && upses.isEmpty();
+
     s.hardware = hardwareName(dmi);
     s.agentOutdated = !s.hostname.isEmpty() && dmi.isEmpty();
     s.temps = temps;
@@ -581,6 +682,28 @@ Health evaluate(const Snapshot &s) {
             worst = std::max(worst, 1);
             h.reasons.append(QJsonObject{{"code", "node"}, {"level", "busy"}, {"name", n.value("name").toString()}});
         }
+    }
+    // A UPS on battery means the power is out: worth seeing at once, and
+    // critical once it runs low.
+    for (const auto &value : s.upses) {
+        const QJsonObject u = value.toObject();
+        const QString name = u.value("name").toString();
+        const double charge = u.value("charge").toDouble(-1);
+        auto add = [&](const char *code, int level, double v = -1) {
+            worst = std::max(worst, level);
+            QJsonObject reason{{"code", code}, {"level", level == 2 ? "critical" : "busy"}, {"name", name}};
+            if (v >= 0)
+                reason.insert("value", round1(v));
+            h.reasons.append(reason);
+        };
+        if (u.value("lowBattery").toBool() || (u.value("onBattery").toBool() && charge >= 0 && charge < 30))
+            add("upsLow", 2, charge);
+        else if (u.value("onBattery").toBool())
+            add("upsBattery", 1, charge);
+        if (u.value("overload").toBool())
+            add("upsOverload", 2, u.value("load").toDouble(-1));
+        if (u.value("replaceBattery").toBool())
+            add("upsReplace", 1);
     }
     int failed = 0;
     for (const auto &svc : s.services)
@@ -668,6 +791,9 @@ QJsonObject toJson(const Snapshot &s) {
         {"failedServices", failed},
         {"hardware", s.hardware},
         {"agentOutdated", s.agentOutdated},
+        {"upses", s.upses},
+        {"ups", s.upses.isEmpty() ? QJsonValue() : s.upses.first()},
+        {"upsOutdated", s.upsOutdated},
         {"cluster", s.clusterName.isEmpty() ? QJsonValue() : QJsonValue(QJsonObject{
                                                   {"name", s.clusterName}, {"quorate", s.quorate}})},
         {"nodes", s.nodes},

@@ -334,8 +334,8 @@ QString Poller::ensureKey(const QString &directory, QString *error) {
 
 QString Poller::statsScript() {
     return QStringLiteral(R"SH(#!/bin/sh
-# ProxView: prints this server's sensors, graphics load, and services as
-# tab-separated lines. Read-only; the proxview SSH key can run nothing else.
+# ProxView: prints this server's sensors, graphics load, UPS, and services
+# as tab-separated lines. Read-only; the proxview SSH key can run nothing else.
 export LC_ALL=C
 printf 'host\t%s\n' "$(hostname)"
 for f in sys_vendor product_name board_vendor board_name; do
@@ -381,6 +381,21 @@ done
 if command -v nvidia-smi >/dev/null 2>&1; then
   nvidia-smi --query-gpu=index,name,utilization.gpu,memory.used,memory.total,temperature.gpu \
     --format=csv,noheader,nounits 2>/dev/null | tr ',' '\t' | sed 's/^/nvidia\t/'
+fi
+# Uninterruptible power supplies: every UPS that Network UPS Tools serves
+# here, and apcupsd's if that runs instead. Both only read from the local
+# daemon, which answers anyone on this machine.
+if command -v upsc >/dev/null 2>&1; then
+  for u in $(timeout 5 upsc -l 2>/dev/null); do
+    timeout 5 upsc "$u" 2>/dev/null | while IFS= read -r line; do
+      printf 'ups\t%s\t%s\t%s\n' "$u" "${line%%: *}" "${line#*: }"
+    done
+  done
+fi
+if command -v apcaccess >/dev/null 2>&1; then
+  timeout 5 apcaccess status 2>/dev/null | while IFS= read -r line; do
+    printf 'apc\t%s\t%s\n' "${line%%:*}" "${line#*: }"
+  done
 fi
 systemctl list-units --type=service --all --no-legend --plain --no-pager --state=running,failed 2>/dev/null |
   while read -r unit load active sub desc; do

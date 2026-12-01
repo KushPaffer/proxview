@@ -109,6 +109,18 @@ int status(bool json) {
     }
     out << "Guests    " << o["vmsRunning"].toInt() << "/" << o["vms"].toInt() << " VMs, "
         << o["containersRunning"].toInt() << "/" << o["containers"].toInt() << " containers running\n";
+    for (const auto &value : s.upses) {
+        const QJsonObject u = value.toObject();
+        out << "UPS       " << u["name"].toString() << ": " << u["charge"].toDouble() << " %, "
+            << (u["onBattery"].toBool() ? "ON BATTERY" : "on mains");
+        if (u["runtime"].toDouble() >= 0)
+            out << ", " << duration(qint64(u["runtime"].toDouble())) << " runtime";
+        if (u["load"].toDouble() >= 0)
+            out << ", load " << u["load"].toDouble() << " %";
+        out << "\n";
+    }
+    if (s.upsOutdated)
+        out << "UPS       a UPS daemon runs, but the server's stats script is too old; re-run `proxview server-script` there\n";
     if (s.agentConfigured && !s.agentOk)
         out << "SSH       " << s.agentError << "\n";
     return 0;

@@ -23,6 +23,9 @@ Panel {
   readonly property bool online: !missing && !!info && info.online === true
   readonly property var nodes: online && info.nodes ? info.nodes : []
   readonly property var reasons: !missing && info && info.health ? info.health.reasons || [] : []
+  readonly property var upses: online && info.upses ? info.upses : []
+  // A power cut names itself rather than "under load".
+  readonly property bool powerCut: reasons.some(function(r) { return r.code === "upsBattery" || r.code === "upsLow" })
 
   readonly property color fg: root.bar ? root.bar.foreground : Commons.Color.foreground
   readonly property color dim: Qt.darker(fg, 1.55)
@@ -56,6 +59,10 @@ Panel {
     case "services": return strings.tn("reason.services", r.value).arg(root.num(r.value, 0))
     case "node": return strings.t("reason.node").arg(r.name)
     case "quorum": return strings.t("reason.quorum").arg(r.name)
+    case "upsBattery": return r.value !== undefined ? strings.t("reason.upsBatteryCharge").arg(root.num(r.value, 0)) : strings.t("reason.upsBattery")
+    case "upsLow": return strings.t("reason.upsLow")
+    case "upsOverload": return strings.t("reason.upsOverload")
+    case "upsReplace": return strings.t("reason.upsReplace")
     case "agent": return strings.t("reason.agent")
     case "auth": return strings.t("reason.auth")
     case "permission": return strings.t("reason.permission")
@@ -76,6 +83,16 @@ Panel {
   function shortCpu(model) {
     return model.replace(/\((R|TM)\)/g, "").replace(/\s+(w\/|with)\s.*$/i, "")
                 .replace(/\s+CPU\b.*$/, "").replace(/\s+\d+-Core Processor$/i, "").replace(/\s+/g, " ").trim()
+  }
+
+  function upsText(u) {
+    const parts = []
+    if (u.charge >= 0) parts.push(root.num(u.charge, 0) + " %")
+    parts.push(u.lowBattery ? strings.t("ups.low") : u.onBattery ? strings.t("ups.battery")
+             : u.charging ? strings.t("ups.charging") : strings.t("ups.mains"))
+    if (u.runtime >= 0) parts.push(root.duration(u.runtime))
+    if (u.load >= 0) parts.push(strings.t("ups.load").arg(root.num(u.load, 0)))
+    return parts.join(" · ")
   }
 
   function refresh() { if (!reader.running) reader.running = true }
@@ -190,7 +207,7 @@ Panel {
             id: hero
             width: parent.width
             title: root.info && root.info.node ? root.info.node : "ProxView"
-            detail: strings.t("level." + root.level)
+            detail: root.powerCut ? strings.t("level.powerCut") : strings.t("level." + root.level)
             meta: root.online ? "PVE " + (root.info.pveVersion || "–") + " · " + strings.t("up").arg(root.duration(root.info.uptime || 0))
                               : root.missing ? strings.t("missing") : ""
             foreground: root.fg
@@ -260,6 +277,16 @@ Panel {
             InfoPair {
               label: strings.t("containersLabel")
               value: root.online ? strings.t("running").arg(root.num(root.info.containersRunning, 0)).arg(root.num(root.info.containers, 0)) : ""
+            }
+            Repeater {
+              model: root.upses
+              InfoPair {
+                required property var modelData
+                label: root.upses.length > 1 ? strings.t("upsNamed").arg(modelData.name) : strings.t("upsLabel")
+                value: root.upsText(modelData)
+                valueColor: modelData.lowBattery || modelData.overload ? root.urgent
+                          : modelData.onBattery ? root.accent : root.fg
+              }
             }
           }
 
@@ -350,6 +377,7 @@ Panel {
   component InfoPair: Item {
     property string label: ""
     property string value: ""
+    property color valueColor: root.fg
     width: parent ? parent.width : 0
     implicitHeight: Math.max(labelText.implicitHeight, valueText.implicitHeight)
     Text {
@@ -367,7 +395,7 @@ Panel {
       anchors.right: parent.right
       textFormat: Text.PlainText
       text: parent.value
-      color: root.fg
+      color: parent.valueColor
       font.family: root.fontFamily
       font.pixelSize: Style.font.bodySmall
     }

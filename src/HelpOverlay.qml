@@ -38,6 +38,7 @@ Rectangle {
                     { keys: "Space · R", what: qsTr("Refresh now") },
                     { keys: "S", what: qsTr("Connection settings") },
                     { keys: "G", what: qsTr("Show only running guests") },
+                    { keys: "U", what: qsTr("UPS details") },
                     { keys: "?", what: qsTr("Show or hide shortcuts") },
                     { keys: "Q", what: qsTr("Quit") }
                 ]

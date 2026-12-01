@@ -279,10 +279,74 @@ private slots:
         QCOMPARE(poller.snapshot().errorCode, QString("setup"));
     }
 
+    void readsANutUps() {
+        Snapshot s = online();
+        Parse::agent(s, "host\tpve\n"
+                        "ups\tups0\tbattery.charge\t100\n"
+                        "ups\tups0\tbattery.runtime\t2730\n"
+                        "ups\tups0\tbattery.voltage\t13.5\n"
+                        "ups\tups0\tdevice.mfr\tEATON\n"
+                        "ups\tups0\tdevice.model\tEllipse ECO 650\n"
+                        "ups\tups0\tinput.voltage\t231.0\n"
+                        "ups\tups0\tups.load\t12\n"
+                        "ups\tups0\tups.realpower.nominal\t400\n"
+                        "ups\tups0\tups.status\tOL CHRG\n"
+                        "svc\trunning\tnut-server.service\tNetwork UPS Tools\n");
+        QCOMPARE(s.upses.size(), 1);
+        const QJsonObject u = s.upses[0].toObject();
+        QCOMPARE(u.value("model").toString(), QString("EATON Ellipse ECO 650"));
+        QCOMPARE(u.value("charge").toDouble(), 100.0);
+        QCOMPARE(u.value("runtime").toDouble(), 2730.0);
+        QCOMPARE(u.value("watts").toDouble(), 48.0);   // 12 % of 400 W
+        QVERIFY(u.value("charging").toBool());
+        QVERIFY(!u.value("onBattery").toBool());
+        QCOMPARE(u.value("vars").toObject().value("input.voltage").toString(), QString("231.0"));
+        QVERIFY(!s.upsOutdated);
+        QCOMPARE(evaluate(s).level, QString("ok"));
+
+        // Power cut: on battery is worth a look, low battery is critical.
+        Parse::agent(s, "host\tpve\nups\tups0\tups.status\tOB DISCHRG\nups\tups0\tbattery.charge\t64\n");
+        Health h = evaluate(s);
+        QCOMPARE(h.level, QString("busy"));
+        QCOMPARE(h.reasons[0].toObject().value("code").toString(), QString("upsBattery"));
+        Parse::agent(s, "host\tpve\nups\tups0\tups.status\tOB LB\nups\tups0\tbattery.charge\t18\n");
+        QCOMPARE(evaluate(s).level, QString("critical"));
+        QCOMPARE(evaluate(s).reasons[0].toObject().value("code").toString(), QString("upsLow"));
+    }
+
+    void readsApcupsd() {
+        Snapshot s = online();
+        Parse::agent(s, "host\tpve\n"
+                        "apc\tUPSNAME \tbackups\n"
+                        "apc\tMODEL    \tBack-UPS ES 700G \n"
+                        "apc\tSTATUS   \tONBATT \n"
+                        "apc\tBCHARGE  \t87.0 Percent\n"
+                        "apc\tTIMELEFT \t31.5 Minutes\n"
+                        "apc\tLOADPCT  \t9.0 Percent\n"
+                        "apc\tNOMPOWER \t405 Watts\n");
+        QCOMPARE(s.upses.size(), 1);
+        const QJsonObject u = s.upses[0].toObject();
+        QCOMPARE(u.value("name").toString(), QString("backups"));
+        QCOMPARE(u.value("source").toString(), QString("apcupsd"));
+        QVERIFY(u.value("onBattery").toBool());
+        QCOMPARE(u.value("charge").toDouble(), 87.0);
+        QCOMPARE(u.value("runtime").toDouble(), 1890.0);
+        QVERIFY(qAbs(u.value("watts").toDouble() - 36.45) < 0.1);
+    }
+
+    void asksForTheNewScriptWhenNutRuns() {
+        Snapshot s = online();
+        Parse::agent(s, "host\tpve\nsvc\trunning\tnut-server.service\tNetwork UPS Tools\n");
+        QVERIFY(s.upses.isEmpty());
+        QVERIFY(s.upsOutdated);
+        QVERIFY(toJson(s).value("ups").isNull());
+    }
+
     void serverScriptPinsTheKey() {
         const QString script = Poller::serverSetupScript("ssh-ed25519 AAAA test");
         QVERIFY(script.contains("restrict,command=\"/usr/local/bin/proxview-stats\" ssh-ed25519 AAAA test"));
         QVERIFY(script.contains("PROXVIEW_EOF\nchmod 755"));
+        QVERIFY(script.contains("upsc -l"));
     }
 
     void readsTheAccent() {
