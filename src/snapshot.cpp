@@ -1,0 +1,386 @@
+#include "snapshot.h"
+
+#include <QHash>
+#include <QList>
+#include <QMap>
+#include <QRegularExpression>
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+// Proxmox sends numbers sometimes as numbers and sometimes as strings
+// (loadavg), and leaves fields out when it has no data.
+double number(const QJsonValue &v, double fallback = -1) {
+    if (v.isDouble())
+        return v.toDouble();
+    bool ok = false;
+    const double d = v.toString().toDouble(&ok);
+    return ok ? d : fallback;
+}
+
+qint64 bytes(const QJsonValue &v) {
+    const double d = number(v, 0);
+    return d > 0 ? qint64(d) : 0;
+}
+
+double round1(double v) { return std::round(v * 10) / 10; }
+
+// lspci names are long: "Advanced Micro Devices, Inc. [AMD/ATI] Barcelo
+// (rev c1)" becomes "AMD Barcelo", "NVIDIA Corporation GA106 [GeForce RTX
+// 3060]" becomes "NVIDIA GeForce RTX 3060".
+QString shortGpuName(QString name) {
+    name.remove(QRegularExpression(R"(\s*\(rev [0-9a-fA-F]+\)$)"));
+    static const QList<QPair<QString, QString>> vendors{
+        {"Advanced Micro Devices, Inc. [AMD/ATI] ", "AMD "},
+        {"Intel Corporation ", "Intel "},
+        {"NVIDIA Corporation ", "NVIDIA "},
+    };
+    for (const auto &[prefix, brand] : vendors)
+        if (name.startsWith(prefix)) {
+            QString model = name.mid(prefix.size());
+            // Intel's and NVIDIA's bracketed name is the product; AMD's is a
+            // list of every product on the chip, so its code name reads better.
+            const auto m = QRegularExpression(R"(\s*\[([^\]]+)\]$)").match(model);
+            if (m.hasMatch())
+                model = brand == "AMD " ? model.left(m.capturedStart()) : m.captured(1);
+            return brand + model;
+        }
+    return name;
+}
+
+} // namespace
+
+void Parse::nodeStatus(Snapshot &s, const QJsonObject &d) {
+    s.cpu = number(d.value("cpu"));
+    const QJsonObject info = d.value("cpuinfo").toObject();
+    s.cpus = info.value("cpus").toInt();
+    s.cpuModel = info.value("model").toString().simplified();
+    const QJsonArray load = d.value("loadavg").toArray();
+    for (int i = 0; i < 3; ++i)
+        s.load[i] = number(load.at(i));
+    const QJsonObject mem = d.value("memory").toObject();
+    s.memUsed = bytes(mem.value("used"));
+    s.memTotal = bytes(mem.value("total"));
+    const QJsonObject swap = d.value("swap").toObject();
+    s.swapUsed = bytes(swap.value("used"));
+    s.swapTotal = bytes(swap.value("total"));
+    const QJsonObject root = d.value("rootfs").toObject();
+    s.rootUsed = bytes(root.value("used"));
+    s.rootTotal = bytes(root.value("total"));
+    s.uptime = qint64(number(d.value("uptime"), 0));
+    // "pve-manager/8.2.4/faa83925c9641325" → "8.2.4"
+    s.pveVersion = d.value("pveversion").toString().section('/', 1, 1);
+    s.kernel = d.value("current-kernel").toObject().value("release").toString();
+    if (s.kernel.isEmpty())
+        s.kernel = d.value("kversion").toString().section(' ', 1, 1);
+}
+
+void Parse::resources(Snapshot &s, const QJsonArray &data) {
+    QList<QJsonObject> guests;
+    QJsonArray storages;
+    for (const auto &value : data) {
+        const QJsonObject r = value.toObject();
+        if (!s.node.isEmpty() && !r.value("node").toString().isEmpty() && r.value("node").toString() != s.node)
+            continue;
+        const QString type = r.value("type").toString();
+        if (type == "qemu" || type == "lxc") {
+            if (r.value("template").toInt() == 1)
+                continue;
+            const int vmid = r.value("vmid").toInt();
+            guests.append(QJsonObject{
+                {"vmid", vmid},
+                {"name", r.value("name").toString(QString::number(vmid))},
+                {"type", type},
+                {"status", r.value("status").toString()},
+                {"cpu", round1(number(r.value("cpu"), 0) * 100)},
+                {"cpus", number(r.value("maxcpu"), 0)},
+                {"mem", double(bytes(r.value("mem")))},
+                {"maxmem", double(bytes(r.value("maxmem")))},
+                {"disk", double(bytes(r.value("disk")))},
+                {"maxdisk", double(bytes(r.value("maxdisk")))},
+                {"uptime", number(r.value("uptime"), 0)},
+                {"tags", r.value("tags").toString()},
+            });
+        } else if (type == "storage") {
+            const qint64 total = bytes(r.value("maxdisk"));
+            storages.append(QJsonObject{
+                {"name", r.value("storage").toString()},
+                {"type", r.value("plugintype").toString()},
+                {"used", double(bytes(r.value("disk")))},
+                {"total", double(total)},
+                {"active", r.value("status").toString() == "available"},
+                {"shared", r.value("shared").toInt() == 1},
+            });
+        }
+    }
+    // Running guests first, then by id, the way the Proxmox tree lists them.
+    std::sort(guests.begin(), guests.end(), [](const QJsonObject &a, const QJsonObject &b) {
+        const bool ra = a.value("status").toString() == "running", rb = b.value("status").toString() == "running";
+        if (ra != rb)
+            return ra;
+        return a.value("vmid").toInt() < b.value("vmid").toInt();
+    });
+    s.guests = QJsonArray();
+    for (const auto &g : guests)
+        s.guests.append(g);
+    s.storages = storages;
+}
+
+void Parse::rrd(Snapshot &s, const QJsonArray &data) {
+    QJsonArray cpu, memory, netIn, netOut;
+    for (const auto &value : data) {
+        const QJsonObject p = value.toObject();
+        // Minutes without data (the server was off) come without values.
+        const double c = number(p.value("cpu")), used = number(p.value("memused")),
+                     total = number(p.value("memtotal")), in = number(p.value("netin")), out = number(p.value("netout"));
+        if (c < 0)
+            continue;
+        cpu.append(round1(c * 100));
+        memory.append(total > 0 && used >= 0 ? round1(used / total * 100) : 0);
+        netIn.append(std::max(0.0, in));
+        netOut.append(std::max(0.0, out));
+        if (in >= 0)
+            s.netIn = in;
+        if (out >= 0)
+            s.netOut = out;
+        const double io = number(p.value("iowait"));
+        if (io >= 0)
+            s.iowait = io;
+    }
+    s.history = QJsonObject{{"cpu", cpu}, {"memory", memory}, {"netIn", netIn}, {"netOut", netOut}};
+}
+
+void Parse::agent(Snapshot &s, const QByteArray &output) {
+    QJsonArray temps, fans, services;
+    QMap<QString, QJsonObject> cards;  // by drm card, in card order
+    QList<QJsonObject> nvidia;
+    QList<QJsonObject> failed, running;
+
+    const auto lines = QString::fromUtf8(output).split('\n', Qt::SkipEmptyParts);
+    for (const QString &line : lines) {
+        const QStringList f = line.split('\t');
+        const QString kind = f.value(0);
+        if (kind == "host" && f.size() >= 2) {
+            s.hostname = f[1].trimmed();
+        } else if (kind == "temp" && f.size() >= 4) {
+            const double c = f[3].toDouble() / 1000.0;
+            // Unconnected sensors report nonsense like -273 or 255 °C.
+            if (c > -40 && c < 150)
+                temps.append(QJsonObject{{"chip", f[1]}, {"label", f[2]}, {"celsius", round1(c)}});
+        } else if (kind == "fan" && f.size() >= 4) {
+            const int rpm = f[3].toInt();
+            fans.append(QJsonObject{{"chip", f[1]}, {"label", f[2]}, {"rpm", rpm}});
+        } else if (kind == "gpu" && f.size() >= 4) {
+            QJsonObject &card = cards[f[1]];
+            card.insert("card", f[1]);
+            card.insert(f[2], f.mid(3).join('\t').trimmed());
+        } else if (kind == "nvidia" && f.size() >= 7) {
+            const auto value = [&](int i) { bool ok; double d = f[i].trimmed().toDouble(&ok); return ok ? d : -1; };
+            nvidia.append(QJsonObject{
+                {"card", "nvidia" + f[1].trimmed()}, {"name", f[2].trimmed()}, {"driver", "nvidia"},
+                {"busy", value(3)}, {"vramUsed", value(4) * 1048576}, {"vramTotal", value(5) * 1048576},
+                {"temp", value(6)}, {"freq", -1}, {"freqMax", -1}, {"passthrough", false},
+            });
+        } else if (kind == "svc" && f.size() >= 3) {
+            const QJsonObject svc{{"state", f[1]}, {"unit", f[2]}, {"description", f.value(3).trimmed()}};
+            (f[1] == "failed" ? failed : running).append(svc);
+        }
+    }
+
+    // The CPU temperature: the package sensor of whichever driver the CPU
+    // uses, the ACPI zone only when nothing better exists.
+    auto find = [&](const QString &chip, const QString &label) -> int {
+        for (int i = 0; i < temps.size(); ++i) {
+            const QJsonObject t = temps[i].toObject();
+            if (t.value("chip").toString() == chip && (label.isEmpty() || t.value("label").toString() == label))
+                return i;
+        }
+        return -1;
+    };
+    const QList<QPair<QString, QString>> preferred{
+        {"k10temp", "Tdie"}, {"k10temp", "Tctl"}, {"zenpower", "Tdie"}, {"zenpower", "Tctl"},
+        {"coretemp", "Package id 0"}, {"coretemp", ""}, {"cpu_thermal", ""}, {"acpitz", ""}};
+    s.cpuTemp = -1;
+    for (const auto &[chip, label] : preferred) {
+        const int i = find(chip, label);
+        if (i >= 0) {
+            const QJsonObject t = temps[i].toObject();
+            s.cpuTemp = t.value("celsius").toDouble();
+            s.cpuTempSensor = chip + (t.value("label").toString().isEmpty() ? "" : " " + t.value("label").toString());
+            break;
+        }
+    }
+
+    QJsonArray gpus;
+    for (const QJsonObject &c : cards) {
+        // Only real PCI graphics, not the boot framebuffer.
+        if (c.value("slot").toString().isEmpty())
+            continue;
+        const QString driver = c.value("driver").toString();
+        const auto value = [&](const char *key) { bool ok; double d = c.value(key).toString().toDouble(&ok); return ok ? d : -1; };
+        double temp = -1;
+        if (driver == "amdgpu" || driver == "radeon" || driver == "nouveau") {
+            const int i = find(driver, "edge") >= 0 ? find(driver, "edge") : find(driver, "");
+            if (i >= 0)
+                temp = temps[i].toObject().value("celsius").toDouble();
+        }
+        gpus.append(QJsonObject{
+            {"card", c.value("card")}, {"name", shortGpuName(c.value("name").toString())}, {"driver", driver},
+            {"busy", value("busy")}, {"vramUsed", value("vram_used")}, {"vramTotal", value("vram_total")},
+            {"temp", temp}, {"freq", value("freq")}, {"freqMax", value("freq_max")},
+            // Handed to a VM, so the host can't see how busy it is.
+            {"passthrough", driver == "vfio-pci"},
+        });
+    }
+    for (const auto &n : nvidia)
+        gpus.append(n);
+
+    auto byUnit = [](const QJsonObject &a, const QJsonObject &b) {
+        return a.value("unit").toString() < b.value("unit").toString();
+    };
+    std::sort(failed.begin(), failed.end(), byUnit);
+    std::sort(running.begin(), running.end(), byUnit);
+    for (const auto &svc : failed)
+        services.append(svc);
+    for (const auto &svc : running)
+        services.append(svc);
+
+    s.temps = temps;
+    s.fans = fans;
+    s.gpus = gpus;
+    s.services = services;
+    s.agentOk = !s.hostname.isEmpty();
+    if (!s.agentOk && s.agentError.isEmpty())
+        s.agentError = "The stats script sent nothing usable";
+}
+
+Health evaluate(const Snapshot &s) {
+    Health h;
+    if (!s.configured) {
+        h.level = "setup";
+        h.reasons.append(QJsonObject{{"code", "setup"}, {"level", "setup"}});
+        return h;
+    }
+    if (!s.online) {
+        h.level = "down";
+        h.reasons.append(QJsonObject{{"code", s.errorCode.isEmpty() ? "unreachable" : s.errorCode}, {"level", "down"}});
+        return h;
+    }
+
+    int worst = 0;  // 0 ok, 1 busy, 2 critical
+    auto check = [&](const QString &code, double value, double busy, double critical, const QString &name = {}) {
+        if (value < busy)
+            return;
+        const int level = value >= critical ? 2 : 1;
+        worst = std::max(worst, level);
+        QJsonObject reason{{"code", code}, {"level", level == 2 ? "critical" : "busy"}, {"value", round1(value)}};
+        if (!name.isEmpty())
+            reason.insert("name", name);
+        h.reasons.append(reason);
+    };
+    if (s.cpu >= 0)
+        check("cpu", s.cpu * 100, 75, 90);
+    if (s.memTotal > 0)
+        check("memory", double(s.memUsed) / s.memTotal * 100, 85, 92);
+    if (s.cpuTemp >= 0)
+        check("temperature", s.cpuTemp, 75, 85);
+    for (const auto &g : s.gpus) {
+        const double t = g.toObject().value("temp").toDouble(-1);
+        if (t >= 0)
+            check("gpuTemperature", t, 80, 90, g.toObject().value("name").toString());
+    }
+    if (s.rootTotal > 0)
+        check("storage", double(s.rootUsed) / s.rootTotal * 100, 85, 95, "/");
+    for (const auto &value : s.storages) {
+        const QJsonObject st = value.toObject();
+        if (st.value("active").toBool() && st.value("total").toDouble() > 0)
+            check("storage", st.value("used").toDouble() / st.value("total").toDouble() * 100, 85, 95,
+                  st.value("name").toString());
+    }
+    int failed = 0;
+    for (const auto &svc : s.services)
+        failed += svc.toObject().value("state").toString() == "failed";
+    if (failed > 0) {
+        worst = std::max(worst, 1);
+        h.reasons.append(QJsonObject{{"code", "services"}, {"level", "busy"}, {"value", failed}});
+    }
+    if (s.agentConfigured && !s.agentOk) {
+        worst = std::max(worst, 1);
+        h.reasons.append(QJsonObject{{"code", "agent"}, {"level", "busy"}});
+    }
+    h.level = worst == 2 ? "critical" : worst == 1 ? "busy" : "ok";
+    return h;
+}
+
+QJsonObject toJson(const Snapshot &s) {
+    int vmsRunning = 0, vms = 0, ctsRunning = 0, cts = 0, failed = 0;
+    for (const auto &value : s.guests) {
+        const QJsonObject g = value.toObject();
+        const bool running = g.value("status").toString() == "running";
+        if (g.value("type").toString() == "qemu") {
+            ++vms;
+            vmsRunning += running;
+        } else {
+            ++cts;
+            ctsRunning += running;
+        }
+    }
+    for (const auto &svc : s.services)
+        failed += svc.toObject().value("state").toString() == "failed";
+
+    const Health health = evaluate(s);
+    QJsonObject gpu;
+    for (const auto &g : s.gpus)
+        if (!g.toObject().value("passthrough").toBool()) {
+            gpu = g.toObject();
+            break;
+        }
+    if (gpu.isEmpty() && !s.gpus.isEmpty())
+        gpu = s.gpus.first().toObject();
+
+    return QJsonObject{
+        {"configured", s.configured},
+        {"online", s.online},
+        {"errorCode", s.errorCode},
+        {"error", s.error},
+        {"fetchedAt", double(s.fetchedAt)},
+        {"node", s.node},
+        {"hostname", s.hostname},
+        {"pveVersion", s.pveVersion},
+        {"kernel", s.kernel},
+        {"uptime", double(s.uptime)},
+        {"cpuPercent", s.cpu >= 0 ? round1(s.cpu * 100) : -1},
+        {"cpus", s.cpus},
+        {"cpuModel", s.cpuModel},
+        {"cpuTemp", s.cpuTemp},
+        {"cpuTempSensor", s.cpuTempSensor},
+        {"load", QJsonArray{s.load[0], s.load[1], s.load[2]}},
+        {"iowaitPercent", s.iowait >= 0 ? round1(s.iowait * 100) : -1},
+        {"memUsed", double(s.memUsed)},
+        {"memTotal", double(s.memTotal)},
+        {"swapUsed", double(s.swapUsed)},
+        {"swapTotal", double(s.swapTotal)},
+        {"rootUsed", double(s.rootUsed)},
+        {"rootTotal", double(s.rootTotal)},
+        {"netIn", s.netIn},
+        {"netOut", s.netOut},
+        {"history", s.history},
+        {"guests", s.guests},
+        {"storages", s.storages},
+        {"vmsRunning", vmsRunning},
+        {"vms", vms},
+        {"containersRunning", ctsRunning},
+        {"containers", cts},
+        {"agentConfigured", s.agentConfigured},
+        {"agentOk", s.agentOk},
+        {"agentError", s.agentError},
+        {"temps", s.temps},
+        {"fans", s.fans},
+        {"gpus", s.gpus},
+        {"gpu", gpu},
+        {"services", s.services},
+        {"failedServices", failed},
+        {"health", QJsonObject{{"level", health.level}, {"reasons", health.reasons}}},
+    };
+}

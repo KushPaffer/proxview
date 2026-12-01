@@ -1,0 +1,177 @@
+#include <QFile>
+#include <QJsonDocument>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "config.h"
+#include "poller.h"
+#include "snapshot.h"
+#include "theme.h"
+
+// Fixtures are written with single quotes; qmake's dependency scanner
+// doesn't understand raw strings and would miss the .moc include below them.
+static QJsonDocument json(const char *text) {
+    return QJsonDocument::fromJson(QByteArray(text).replace('\'', '"'));
+}
+
+class ProxViewTests : public QObject {
+    Q_OBJECT
+
+    static Snapshot online() {
+        Snapshot s;
+        s.configured = true;
+        s.online = true;
+        s.node = "pve";
+        return s;
+    }
+
+private slots:
+    void parsesNodeStatus() {
+        Snapshot s;
+        Parse::nodeStatus(s, json("{"
+            "'cpu': 0.25, 'cpuinfo': {'cpus': 16, 'model': 'AMD Ryzen 7  5825U'},"
+            "'loadavg': ['0.50', '0.40', '0.30'], 'memory': {'used': 8, 'total': 32},"
+            "'rootfs': {'used': 1, 'total': 4}, 'uptime': 90061,"
+            "'pveversion': 'pve-manager/9.1.2/abc', 'kversion': 'Linux 6.17.2-1-pve #1 SMP'}").object());
+        QCOMPARE(s.cpu, 0.25);
+        QCOMPARE(s.cpus, 16);
+        QCOMPARE(s.cpuModel, QString("AMD Ryzen 7 5825U"));
+        QCOMPARE(s.load[2], 0.3);
+        QCOMPARE(s.memTotal, 32);
+        QCOMPARE(s.pveVersion, QString("9.1.2"));
+        QCOMPARE(s.kernel, QString("6.17.2-1-pve"));
+    }
+
+    void listsGuestsRunningFirstWithoutTemplates() {
+        Snapshot s = online();
+        Parse::resources(s, json("["
+            "{'type': 'qemu', 'vmid': 100, 'name': 'a', 'status': 'stopped', 'node': 'pve'},"
+            "{'type': 'lxc', 'vmid': 105, 'name': 'b', 'status': 'running', 'cpu': 0.5, 'node': 'pve'},"
+            "{'type': 'qemu', 'vmid': 9000, 'name': 'tpl', 'template': 1, 'node': 'pve'},"
+            "{'type': 'lxc', 'vmid': 200, 'name': 'elsewhere', 'status': 'running', 'node': 'other'},"
+            "{'type': 'storage', 'storage': 'local', 'disk': 5, 'maxdisk': 10, 'status': 'available', 'node': 'pve'}"
+            "]").array());
+        QCOMPARE(s.guests.size(), 2);
+        QCOMPARE(s.guests[0].toObject().value("name").toString(), QString("b"));
+        QCOMPARE(s.guests[0].toObject().value("cpu").toDouble(), 50.0);
+        QCOMPARE(s.storages.size(), 1);
+        QVERIFY(s.storages[0].toObject().value("active").toBool());
+    }
+
+    void skipsEmptyRrdMinutes() {
+        Snapshot s;
+        Parse::rrd(s, json("["
+            "{'time': 1}, {'time': 2, 'cpu': 0.1, 'memused': 1, 'memtotal': 4, 'netin': 100, 'netout': 50}"
+            "]").array());
+        QCOMPARE(s.history.value("cpu").toArray().size(), 1);
+        QCOMPARE(s.history.value("memory").toArray()[0].toDouble(), 25.0);
+        QCOMPARE(s.netIn, 100.0);
+    }
+
+    void readsTheStatsScript() {
+        Snapshot s = online();
+        Parse::agent(s, "host\tpve\n"
+                        "temp\tacpitz\ttemp1\t40000\n"
+                        "temp\tk10temp\tTctl\t61500\n"
+                        "temp\tamdgpu\tedge\t55000\n"
+                        "temp\tbroken\ttemp1\t-273000\n"
+                        "gpu\tcard0\tdriver\tsimpledrm\n"
+                        "gpu\tcard1\tslot\t0000:04:00.0\n"
+                        "gpu\tcard1\tdriver\tamdgpu\n"
+                        "gpu\tcard1\tname\tAdvanced Micro Devices, Inc. [AMD/ATI] Barcelo (rev c1)\n"
+                        "gpu\tcard1\tbusy\t12\n"
+                        "gpu\tcard2\tslot\t0000:00:02.0\n"
+                        "gpu\tcard2\tdriver\tvfio-pci\n"
+                        "gpu\tcard2\tname\tIntel Corporation Alder Lake-N [UHD Graphics]\n"
+                        "svc\trunning\tssh.service\tOpenBSD Secure Shell server\n"
+                        "svc\tfailed\tbackup.service\tNightly backup\n");
+        QVERIFY(s.agentOk);
+        QCOMPARE(s.cpuTemp, 61.5);
+        QCOMPARE(s.cpuTempSensor, QString("k10temp Tctl"));
+        QCOMPARE(s.temps.size(), 3);
+        QCOMPARE(s.gpus.size(), 2);
+        const QJsonObject amd = s.gpus[0].toObject();
+        QCOMPARE(amd.value("name").toString(), QString("AMD Barcelo"));
+        QCOMPARE(amd.value("temp").toDouble(), 55.0);
+        QCOMPARE(amd.value("busy").toDouble(), 12.0);
+        QCOMPARE(s.gpus[1].toObject().value("name").toString(), QString("Intel UHD Graphics"));
+        QVERIFY(s.gpus[1].toObject().value("passthrough").toBool());
+        QCOMPARE(s.services[0].toObject().value("state").toString(), QString("failed"));
+    }
+
+    void judgesHealth() {
+        Snapshot s;
+        QCOMPARE(evaluate(s).level, QString("setup"));
+        s.configured = true;
+        s.errorCode = "auth";
+        QCOMPARE(evaluate(s).level, QString("down"));
+        QCOMPARE(evaluate(s).reasons[0].toObject().value("code").toString(), QString("auth"));
+
+        s = online();
+        s.cpu = 0.2;
+        s.memUsed = 10;
+        s.memTotal = 100;
+        QCOMPARE(evaluate(s).level, QString("ok"));
+        s.cpu = 0.8;
+        QCOMPARE(evaluate(s).level, QString("busy"));
+        s.cpuTemp = 88;
+        QCOMPARE(evaluate(s).level, QString("critical"));
+        QCOMPARE(evaluate(s).reasons.size(), 2);
+
+        s = online();
+        s.services.append(QJsonObject{{"state", "failed"}, {"unit", "x.service"}});
+        QCOMPARE(evaluate(s).level, QString("busy"));
+        QCOMPARE(toJson(s).value("failedServices").toInt(), 1);
+    }
+
+    void savesConfigPrivately() {
+        QTemporaryDir dir;
+        Config c;
+        c.host = "10.0.0.2";
+        c.tokenId = "root@pam!proxview";
+        c.tokenSecret = "secret";
+        c.fingerprint = "ab:cd";
+        QString error;
+        QVERIFY(c.save(dir.path() + "/proxview", &error));
+        const auto others = QFile::ReadGroup | QFile::WriteGroup | QFile::ExeGroup
+                          | QFile::ReadOther | QFile::WriteOther | QFile::ExeOther;
+        QCOMPARE(QFile::permissions(dir.path() + "/proxview/config.json") & others, QFileDevice::Permissions());
+        QCOMPARE(QFile::permissions(dir.path() + "/proxview") & others, QFileDevice::Permissions());
+        const Config loaded = Config::load(dir.path() + "/proxview");
+        QVERIFY(loaded.isComplete());
+        QCOMPARE(loaded.fingerprint, QString("AB:CD"));
+        QCOMPARE(loaded.port, 8006);
+    }
+
+    void formatsFingerprints() {
+        QCOMPARE(Poller::formatFingerprint(QByteArray::fromHex("0aff10")), QString("0A:FF:10"));
+    }
+
+    void reportsMissingSetupWithoutNetwork() {
+        QTemporaryDir dir;
+        Poller poller(dir.path());
+        QSignalSpy spy(&poller, &Poller::finished);
+        poller.fetch();
+        QVERIFY(spy.wait(1000));
+        QCOMPARE(poller.snapshot().errorCode, QString("setup"));
+    }
+
+    void serverScriptPinsTheKey() {
+        const QString script = Poller::serverSetupScript("ssh-ed25519 AAAA test");
+        QVERIFY(script.contains("restrict,command=\"/usr/local/bin/proxview-stats\" ssh-ed25519 AAAA test"));
+        QVERIFY(script.contains("PROXVIEW_EOF\nchmod 755"));
+    }
+
+    void readsTheAccent() {
+        QTemporaryDir dir;
+        QFile f(dir.path() + "/colors.toml");
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("accent = \"#7aa2f7\"\n");
+        f.close();
+        QCOMPARE(Theme::readAccent(f.fileName()), QString("#7aa2f7"));
+        QCOMPARE(Theme::readAccent(dir.path() + "/missing.toml"), QString("#FFD60A"));
+    }
+};
+
+QTEST_GUILESS_MAIN(ProxViewTests)
+#include "proxview_tests.moc"

@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "kushpaffer.proxview",
+  "name": "ProxView",
+  "version": "1.0.0",
+  "author": "kushpaffer",
+  "description": "Server icon for your Proxmox server: changes color under heavy load or when the server is down, shows the details on hover, and opens ProxView on click.",
+  "kinds": ["bar-widget"],
+  "entryPoints": { "barWidget": "BarWidget.qml" },
+  "barWidget": {
+    "displayName": "ProxView",
+    "description": "Proxmox status: amber under heavy load, red when critical or offline; click opens ProxView.",
+    "category": "Status",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}

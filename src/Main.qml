@@ -1,0 +1,544 @@
+import QtQuick
+import QtQuick.Controls
+import QtQuick.Controls.Material
+import QtQuick.Layouts
+
+ApplicationWindow {
+    id: win
+    width: 1240
+    height: 820
+    minimumWidth: 1000
+    minimumHeight: 680
+    visible: true
+    title: "ProxView"
+    color: "#0e0e10"
+
+    Material.theme: Material.Dark
+    Material.accent: theme.accent
+    Material.roundedScale: theme.radius
+
+    readonly property var d: backend.data
+    readonly property bool hasData: d.fetchedAt !== undefined
+    readonly property var health: hasData ? d.health : ({ level: "setup", reasons: [] })
+    readonly property color danger: "#ff6b6b"
+    readonly property color warn: "#f5a524"
+    readonly property color good: "#4cd07d"
+    readonly property var gpu: hasData && d.gpu ? d.gpu : ({})
+    readonly property var guests: hasData ? d.guests.filter(g => !win.runningOnly || g.status === "running") : []
+    readonly property int failedServices: hasData ? d.failedServices : 0
+
+    property bool helpVisible: false
+    property bool settingsOpen: !backend.configured
+    property bool runningOnly: false
+
+    // Numbers follow the Omarchy language's separators; reading
+    // translator.language makes bindings re-render when it changes.
+    function num(value, decimals) {
+        return (translator.language, Number(value).toLocaleString(Qt.locale(), 'f', decimals))
+    }
+    function bytes(b) {
+        const units = ["B", "KiB", "MiB", "GiB", "TiB"]
+        let i = 0
+        while (b >= 1024 && i < units.length - 1) { b /= 1024; ++i }
+        return num(b, b >= 100 || i === 0 ? 0 : 1) + " " + units[i]
+    }
+    function rate(bps) {
+        if (bps < 0)
+            return "–"
+        const units = ["B/s", "KB/s", "MB/s", "GB/s"]
+        let i = 0
+        while (bps >= 1000 && i < units.length - 1) { bps /= 1000; ++i }
+        return num(bps, bps >= 100 || i === 0 ? 0 : 1) + " " + units[i]
+    }
+    function duration(seconds) {
+        const days = Math.floor(seconds / 86400), h = Math.floor(seconds % 86400 / 3600), m = Math.floor(seconds % 3600 / 60)
+        if (days > 0)
+            return qsTr("%1 d %2 h").arg(num(days, 0)).arg(num(h, 0))
+        if (h > 0)
+            return qsTr("%1 h %2 min").arg(num(h, 0)).arg(num(m, 0))
+        return qsTr("%1 min").arg(num(m, 0))
+    }
+    function levelOf(codes) {
+        let level = "ok"
+        for (const r of health.reasons)
+            if (codes.indexOf(r.code) >= 0)
+                level = r.level === "critical" || level === "critical" ? "critical" : "busy"
+        return level
+    }
+    function levelText(level) {
+        if (level === "ok") return qsTr("Online")
+        if (level === "busy") return qsTr("Under load")
+        if (level === "critical") return qsTr("Critical")
+        if (level === "down") return qsTr("Offline")
+        return qsTr("Not set up")
+    }
+    function levelColor(level) {
+        return level === "ok" ? good : level === "busy" ? warn : level === "setup" ? "#8a8a93" : danger
+    }
+    function reasonText(r) {
+        switch (r.code) {
+        case "cpu": return qsTr("CPU at %1 %").arg(num(r.value, 0))
+        case "memory": return qsTr("Memory at %1 %").arg(num(r.value, 0))
+        case "temperature": return qsTr("CPU at %1 °C").arg(num(r.value, 0))
+        case "gpuTemperature": return qsTr("Graphics at %1 °C").arg(num(r.value, 0))
+        case "storage": return qsTr("%1 is %2 % full").arg(r.name).arg(num(r.value, 0))
+        case "services": return qsTr("%n service(s) failed", "", r.value)
+        case "agent": return qsTr("Sensors unavailable over SSH")
+        case "auth": return qsTr("API token rejected")
+        case "permission": return qsTr("The token lacks permission")
+        case "certificate": return qsTr("The certificate changed")
+        case "setup": return qsTr("Not set up")
+        }
+        return qsTr("Server unreachable")
+    }
+
+    Shortcut { sequence: "?"; context: Qt.ApplicationShortcut; onActivated: win.helpVisible = !win.helpVisible }
+    Shortcut {
+        sequence: "Esc"; context: Qt.ApplicationShortcut
+        enabled: win.helpVisible || (win.settingsOpen && backend.configured)
+        onActivated: win.helpVisible ? win.helpVisible = false : win.settingsOpen = false
+    }
+    Shortcut { sequence: "Q"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen; onActivated: Qt.quit() }
+    Shortcut { sequences: ["Space", "R"]; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen; onActivated: backend.refresh() }
+    Shortcut { sequence: "S"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen; onActivated: win.settingsOpen = true }
+    Shortcut { sequence: "G"; context: Qt.ApplicationShortcut; enabled: !win.settingsOpen; onActivated: win.runningOnly = !win.runningOnly }
+
+    // Right-to-left languages mirror the window; the Translator sets the
+    // application's layout direction.
+    Item {
+        anchors.fill: parent
+        LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
+        LayoutMirroring.childrenInherit: true
+
+        ColumnLayout {
+            anchors.fill: parent
+            anchors.margins: 18
+            spacing: 14
+
+            // Header
+            RowLayout {
+                Layout.fillWidth: true
+                spacing: 12
+
+                ServerIcon {
+                    width: 20; height: 20
+                    color: "#f2f2f2"
+                    light: win.levelColor(win.health.level)
+                }
+                Text {
+                    text: "ProxView"
+                    color: "#f2f2f2"
+                    font.pixelSize: 22
+                    font.weight: Font.DemiBold
+                }
+                Text {
+                    text: win.hasData && d.node ? d.node + " · " + backend.host : backend.host
+                    color: "#5d5d66"
+                    font.pixelSize: 13
+                    Layout.alignment: Qt.AlignBaseline
+                }
+                Rectangle {
+                    visible: backend.configured
+                    Layout.preferredHeight: 24
+                    Layout.preferredWidth: pillRow.implicitWidth + 20
+                    radius: Math.min(12, theme.radius)
+                    color: Qt.rgba(win.levelColor(win.health.level).r, win.levelColor(win.health.level).g,
+                                   win.levelColor(win.health.level).b, 0.14)
+                    Row {
+                        id: pillRow
+                        anchors.centerIn: parent
+                        spacing: 6
+                        Rectangle {
+                            width: 7; height: 7; radius: 3.5
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: win.levelColor(win.health.level)
+                        }
+                        Text {
+                            text: win.hasData ? win.levelText(win.health.level) : qsTr("Connecting…")
+                            color: win.levelColor(win.health.level)
+                            font.pixelSize: 12
+                            font.weight: Font.DemiBold
+                        }
+                    }
+                }
+                Item { Layout.fillWidth: true }
+                Text {
+                    visible: win.hasData && d.online
+                    text: qsTr("PVE %1 · Kernel %2 · up %3").arg(d.pveVersion || "–").arg(d.kernel || "–")
+                              .arg(win.duration(d.uptime || 0))
+                    color: "#6f6f78"
+                    font.pixelSize: 12
+                }
+                BusyIndicator {
+                    running: backend.loading
+                    Layout.preferredWidth: 22
+                    Layout.preferredHeight: 22
+                    opacity: running ? 1 : 0
+                }
+                ToolButton {
+                    text: qsTr("Settings")
+                    visible: backend.configured && !win.settingsOpen
+                    onClicked: win.settingsOpen = true
+                }
+                ToolButton {
+                    text: "?"
+                    onClicked: win.helpVisible = !win.helpVisible
+                }
+            }
+
+            // Why it isn't green, in a line.
+            Rectangle {
+                visible: !win.settingsOpen && win.hasData && d.online && win.health.reasons.length > 0
+                Layout.fillWidth: true
+                Layout.preferredHeight: 34
+                radius: Math.min(6, theme.radius)
+                color: Qt.rgba(win.levelColor(win.health.level).r, win.levelColor(win.health.level).g,
+                               win.levelColor(win.health.level).b, 0.10)
+                Text {
+                    anchors { left: parent.left; right: parent.right; verticalCenter: parent.verticalCenter; leftMargin: 14; rightMargin: 14 }
+                    text: win.health.reasons.map(r => win.reasonText(r)).join("  ·  ")
+                    color: win.levelColor(win.health.level)
+                    font.pixelSize: 13
+                    elide: Text.ElideRight
+                }
+            }
+
+            SetupPage {
+                visible: win.settingsOpen
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                onClose: win.settingsOpen = false
+            }
+
+            // The server can't be read: say why and what to do.
+            Item {
+                visible: !win.settingsOpen && (!win.hasData || !d.online)
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                ColumnLayout {
+                    anchors.centerIn: parent
+                    width: Math.min(560, parent.width - 40)
+                    spacing: 12
+                    ServerIcon {
+                        Layout.alignment: Qt.AlignHCenter
+                        width: 56; height: 56
+                        color: win.hasData ? win.danger : "#3a3a42"
+                    }
+                    Text {
+                        Layout.alignment: Qt.AlignHCenter
+                        text: win.hasData ? win.reasonText(win.health.reasons[0] || {}) : qsTr("Connecting…")
+                        color: "#f2f2f2"
+                        font.pixelSize: 20
+                        font.weight: Font.DemiBold
+                    }
+                    Text {
+                        Layout.fillWidth: true
+                        visible: win.hasData
+                        text: d.error || ""
+                        color: "#8a8a93"
+                        font.pixelSize: 13
+                        wrapMode: Text.WordWrap
+                        horizontalAlignment: Text.AlignHCenter
+                    }
+                    RowLayout {
+                        visible: win.hasData
+                        Layout.alignment: Qt.AlignHCenter
+                        spacing: 10
+                        Button { text: qsTr("Try again"); highlighted: true; onClicked: backend.refresh() }
+                        Button { text: qsTr("Settings"); flat: true; onClicked: win.settingsOpen = true }
+                    }
+                }
+            }
+
+            // Dashboard
+            GridLayout {
+                visible: !win.settingsOpen && win.hasData && d.online
+                Layout.fillWidth: true
+                Layout.preferredHeight: 124
+                Layout.maximumHeight: 124
+                columns: 6
+                columnSpacing: 10
+
+                StatTile {
+                    Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
+                    label: qsTr("CPU")
+                    value: num(d.cpuPercent, 0) + " %"
+                    detail: qsTr("%n thread(s)", "", d.cpus || 0) + " · " + d.cpuModel
+                    history: d.history ? d.history.cpu : []
+                    state_: win.levelOf(["cpu"])
+                }
+                StatTile {
+                    Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
+                    label: qsTr("Memory")
+                    value: win.bytes(d.memUsed)
+                    detail: qsTr("of %1 · %2 %").arg(win.bytes(d.memTotal)).arg(num(d.memTotal > 0 ? d.memUsed / d.memTotal * 100 : 0, 0))
+                    history: d.history ? d.history.memory : []
+                    state_: win.levelOf(["memory"])
+                }
+                StatTile {
+                    Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
+                    label: qsTr("CPU temperature")
+                    value: d.cpuTemp >= 0 ? num(d.cpuTemp, 0) + " °C" : "–"
+                    detail: d.cpuTemp >= 0 ? d.cpuTempSensor
+                          : d.agentConfigured ? (d.agentError || qsTr("No sensor found")) : qsTr("Needs the SSH key")
+                    history: backend.tempHistory
+                    maximum: 90
+                    state_: win.levelOf(["temperature"])
+                }
+                StatTile {
+                    Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
+                    label: qsTr("Graphics")
+                    value: gpu.passthrough ? qsTr("In a VM")
+                         : gpu.busy >= 0 ? num(gpu.busy, 0) + " %"
+                         : gpu.freq >= 0 ? qsTr("%1 MHz").arg(num(gpu.freq, 0)) : "–"
+                    detail: {
+                        if (gpu.card === undefined)
+                            return d.agentConfigured ? (d.agentOk ? qsTr("No graphics found") : (d.agentError || "")) : qsTr("Needs the SSH key")
+                        const parts = []
+                        if (gpu.temp >= 0) parts.push(num(gpu.temp, 0) + " °C")
+                        if (gpu.vramTotal > 0) parts.push(qsTr("VRAM %1 / %2").arg(win.bytes(gpu.vramUsed)).arg(win.bytes(gpu.vramTotal)))
+                        if (gpu.busy < 0 && gpu.freqMax > 0) parts.push(qsTr("max %1 MHz").arg(num(gpu.freqMax, 0)))
+                        parts.push(gpu.name || gpu.driver)
+                        return parts.join(" · ")
+                    }
+                    level: gpu.passthrough ? -1 : gpu.busy >= 0 ? gpu.busy / 100 : gpu.freqMax > 0 ? gpu.freq / gpu.freqMax : -1
+                    state_: win.levelOf(["gpuTemperature"])
+                }
+                StatTile {
+                    Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
+                    label: qsTr("Load")
+                    value: d.load ? num(d.load[0], 2) : "–"
+                    detail: d.load ? qsTr("5 min %1 · 15 min %2 · IO wait %3 %").arg(num(d.load[1], 2)).arg(num(d.load[2], 2))
+                                         .arg(num(Math.max(0, d.iowaitPercent), 1)) : ""
+                    level: d.load && d.cpus > 0 ? d.load[0] / d.cpus : -1
+                }
+                StatTile {
+                    Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
+                    label: qsTr("Network")
+                    value: "↓ " + win.rate(d.netIn)
+                    detail: "↑ " + win.rate(d.netOut) + " · " + qsTr("average of the last minute")
+                    history: d.history ? d.history.netIn : []
+                    maximum: 1
+                }
+            }
+
+            RowLayout {
+                visible: !win.settingsOpen && win.hasData && d.online
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                spacing: 12
+
+                CardBox {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 5
+                    title: qsTr("VMs and containers")
+                    extras: [
+                        Text {
+                            text: qsTr("%1 of %2 running").arg(num((d.vmsRunning || 0) + (d.containersRunning || 0), 0))
+                                      .arg(num((d.vms || 0) + (d.containers || 0), 0))
+                            color: "#6f6f78"
+                            font.pixelSize: 12
+                        },
+                        ToolButton {
+                            text: win.runningOnly ? qsTr("Show all") : qsTr("Only running")
+                            font.pixelSize: 11
+                            implicitHeight: 28
+                            onClicked: win.runningOnly = !win.runningOnly
+                        }
+                    ]
+                    ListView {
+                        anchors.fill: parent
+                        clip: true
+                        model: win.guests
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar {}
+                        delegate: GuestRow { fmt: win }
+                        Text {
+                            anchors.centerIn: parent
+                            visible: parent.count === 0
+                            text: qsTr("No VMs or containers")
+                            color: "#5d5d66"
+                            font.pixelSize: 13
+                        }
+                    }
+                }
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 3
+                    spacing: 12
+
+                    CardBox {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        title: qsTr("Storage")
+                        Flickable {
+                            anchors.fill: parent
+                            clip: true
+                            contentHeight: storageColumn.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar {}
+                            ColumnLayout {
+                                id: storageColumn
+                                width: parent.width
+                                spacing: 12
+                                MeterBar {
+                                    Layout.fillWidth: true
+                                    label: qsTr("System disk")
+                                    detail: "/"
+                                    value: win.bytes(d.rootUsed) + " / " + win.bytes(d.rootTotal)
+                                    level: d.rootTotal > 0 ? d.rootUsed / d.rootTotal : 0
+                                }
+                                MeterBar {
+                                    visible: d.swapTotal > 0
+                                    Layout.fillWidth: true
+                                    label: qsTr("Swap")
+                                    value: win.bytes(d.swapUsed) + " / " + win.bytes(d.swapTotal)
+                                    level: d.swapTotal > 0 ? d.swapUsed / d.swapTotal : 0
+                                }
+                                Repeater {
+                                    model: d.storages || []
+                                    delegate: MeterBar {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        label: modelData.name
+                                        detail: modelData.type + (modelData.shared ? " · " + qsTr("shared") : "")
+                                                + (modelData.active ? "" : " · " + qsTr("unavailable"))
+                                        value: modelData.total > 0 ? win.bytes(modelData.used) + " / " + win.bytes(modelData.total) : "–"
+                                        level: modelData.total > 0 ? modelData.used / modelData.total : 0
+                                        dimmed: !modelData.active
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    CardBox {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        title: qsTr("Sensors")
+                        Flickable {
+                            anchors.fill: parent
+                            clip: true
+                            contentHeight: sensorColumn.implicitHeight
+                            boundsBehavior: Flickable.StopAtBounds
+                            ScrollBar.vertical: ScrollBar {}
+                            ColumnLayout {
+                                id: sensorColumn
+                                width: parent.width
+                                spacing: 6
+                                Repeater {
+                                    model: (d.temps || []).concat(d.fans || [])
+                                    delegate: RowLayout {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        spacing: 8
+                                        Text {
+                                            text: modelData.chip
+                                            color: "#6f6f78"
+                                            font.pixelSize: 11
+                                            Layout.preferredWidth: 80
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            text: modelData.label
+                                            color: "#c8c8cf"
+                                            font.pixelSize: 12
+                                            Layout.fillWidth: true
+                                            elide: Text.ElideRight
+                                        }
+                                        Text {
+                                            text: modelData.rpm !== undefined ? qsTr("%1 rpm").arg(num(modelData.rpm, 0))
+                                                                              : num(modelData.celsius, 1) + " °C"
+                                            color: modelData.celsius >= 85 ? win.danger : modelData.celsius >= 75 ? win.warn : "#e6e6ea"
+                                            font.pixelSize: 12
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Text {
+                            anchors.fill: parent
+                            visible: !d.agentOk
+                            text: d.agentConfigured ? (d.agentError || "") : qsTr("Temperatures and fans need the SSH key. Set it up under Settings.")
+                            color: "#5d5d66"
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                        }
+                    }
+                }
+
+                CardBox {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.preferredWidth: 3
+                    title: qsTr("Services")
+                    extras: Text {
+                        visible: d.agentOk === true
+                        text: win.failedServices > 0 ? qsTr("%n failed", "", win.failedServices)
+                                                     : qsTr("%n running", "", (d.services || []).length)
+                        color: win.failedServices > 0 ? win.danger : "#6f6f78"
+                        font.pixelSize: 12
+                    }
+                    ListView {
+                        anchors.fill: parent
+                        clip: true
+                        visible: d.agentOk === true
+                        model: d.services || []
+                        boundsBehavior: Flickable.StopAtBounds
+                        ScrollBar.vertical: ScrollBar {}
+                        delegate: RowLayout {
+                            required property var modelData
+                            width: ListView.view.width - 10
+                            height: 24
+                            spacing: 8
+                            Rectangle {
+                                Layout.preferredWidth: 6; Layout.preferredHeight: 6; radius: 3
+                                color: modelData.state === "failed" ? win.danger : win.good
+                            }
+                            Text {
+                                text: modelData.unit.replace(/\.service$/, "")
+                                color: modelData.state === "failed" ? win.danger : "#c8c8cf"
+                                font.pixelSize: 12
+                                Layout.preferredWidth: 150
+                                elide: Text.ElideRight
+                            }
+                            Text {
+                                text: modelData.description
+                                color: "#5d5d66"
+                                font.pixelSize: 11
+                                Layout.fillWidth: true
+                                elide: Text.ElideRight
+                            }
+                        }
+                    }
+                    ColumnLayout {
+                        anchors.fill: parent
+                        visible: d.agentOk !== true
+                        spacing: 10
+                        Text {
+                            Layout.fillWidth: true
+                            text: d.agentConfigured ? (d.agentError || "") : qsTr("Services, temperatures, and graphics need ProxView's SSH key on the server.")
+                            color: "#5d5d66"
+                            font.pixelSize: 12
+                            wrapMode: Text.WordWrap
+                        }
+                        Button {
+                            text: qsTr("Set up SSH")
+                            onClicked: win.settingsOpen = true
+                        }
+                        Item { Layout.fillHeight: true }
+                    }
+                }
+            }
+        }
+
+        HelpOverlay {
+            anchors.fill: parent
+            visible: win.helpVisible
+            onClose: win.helpVisible = false
+        }
+    }
+}

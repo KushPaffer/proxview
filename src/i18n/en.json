@@ -1,0 +1,6 @@
+{
+  "%n service(s) failed": { "one": "%n service failed", "other": "%n services failed" },
+  "%n thread(s)": { "one": "%n thread", "other": "%n threads" },
+  "%n failed": { "one": "%n failed", "other": "%n failed" },
+  "%n running": { "one": "%n running", "other": "%n running" }
+}

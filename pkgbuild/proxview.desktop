@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=ProxView
+Comment=Your Proxmox server's load, temperatures, VMs, containers, and services
+Comment[de]=Last, Temperaturen, VMs, Container und Dienste deines Proxmox-Servers
+Exec=proxview open
+Icon=proxview
+Terminal=false
+Categories=Utility;System;Monitor;Network;
+Keywords=proxmox;pve;homelab;server;vm;lxc;container;monitor;temperature;
+StartupWMClass=proxview
