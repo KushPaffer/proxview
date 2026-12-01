@@ -38,6 +38,12 @@ bin/install            # builds and installs the package (makepkg -fsi)
 proxview bar install   # optional: the status icon in the Omarchy bar
 ```
 
+The bar icon is also an Omarchy plugin of its own,
+[omarchy-proxview](https://github.com/KushPaffer/omarchy-proxview):
+`omarchy plugin add https://github.com/KushPaffer/omarchy-proxview --enable`
+does the same as `proxview bar install` and updates with
+`omarchy plugin update`.
+
 It needs Qt 6 (base, declarative, wayland) and OpenSSH, all part of
 Omarchy. It runs on any Wayland or X11 desktop; the bar icon is Omarchy's.
 
