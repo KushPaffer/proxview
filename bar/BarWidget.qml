@@ -117,7 +117,10 @@ BarWidget {
         height: 16
         readonly property color ink: root.level === "critical" || root.level === "down" ? Commons.Color.urgent
                                    : root.level === "busy" ? Commons.Color.accent
-                                   : root.level === "ok" ? root.fg : Commons.Color.muted
+                                   : root.fg
+        // Not set up yet (or not installed): the bar's color, faded, since
+        // a theme's muted color can look like a warning.
+        opacity: root.level === "setup" || root.level === "missing" ? 0.45 : 1
         onInkChanged: requestPaint()
 
         // Two rack units with a light cut out of each; down draws the
