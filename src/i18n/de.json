@@ -42,15 +42,27 @@
   "Memory at %1 %": "RAM bei %1 %",
   "Needs the SSH key": "Braucht den SSH-Key",
   "Network": "Netzwerk",
-  "%n failed": { "one": "%n fehlgeschlagen", "other": "%n fehlgeschlagen" },
+  "%n failed": {
+    "one": "%n fehlgeschlagen",
+    "other": "%n fehlgeschlagen"
+  },
   "No connection: %1": "Keine Verbindung: %1",
   "No graphics found": "Keine Grafik gefunden",
   "No sensor found": "Kein Sensor gefunden",
   "Not set up": "Nicht eingerichtet",
   "No VMs or containers": "Keine VMs oder Container",
-  "%n running": { "one": "%n läuft", "other": "%n laufen" },
-  "%n service(s) failed": { "one": "%n Dienst fehlgeschlagen", "other": "%n Dienste fehlgeschlagen" },
-  "%n thread(s)": { "one": "%n Thread", "other": "%n Threads" },
+  "%n running": {
+    "one": "%n läuft",
+    "other": "%n laufen"
+  },
+  "%n service(s) failed": {
+    "one": "%n Dienst fehlgeschlagen",
+    "other": "%n Dienste fehlgeschlagen"
+  },
+  "%n thread(s)": {
+    "one": "%n Thread",
+    "other": "%n Threads"
+  },
   "of %1 · %2 %": "von %1 · %2 %",
   "Offline": "Offline",
   "Online": "Online",
@@ -109,5 +121,16 @@
   "The SSH connection timed out": "Zeitüberschreitung bei der SSH-Verbindung",
   "The token can't see any node. Give it the PVEAuditor role on /.": "Der Token sieht keinen Node. Gib ihm die Rolle PVEAuditor auf /.",
   "The token ID looks like root@pam!proxview.": "Die Token-ID sieht so aus: root@pam!proxview.",
-  "The token may not read this. Give it the PVEAuditor role on /.": "Der Token darf das nicht lesen. Gib ihm die Rolle PVEAuditor auf /."
+  "The token may not read this. Give it the PVEAuditor role on /.": "Der Token darf das nicht lesen. Gib ihm die Rolle PVEAuditor auf /.",
+  "NVMe SSD": "NVMe-SSD",
+  "Hard disk": "Festplatte",
+  "Memory module": "RAM-Modul",
+  "Network card": "Netzwerkkarte",
+  "Wi-Fi": "WLAN",
+  "Mainboard": "Mainboard",
+  "Fan": "Lüfter",
+  "%n sensor(s)": {
+    "one": "%n Sensor",
+    "other": "%n Sensoren"
+  }
 }

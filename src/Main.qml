@@ -75,6 +75,22 @@ ApplicationWindow {
     function levelColor(level) {
         return level === "ok" ? good : level === "busy" ? warn : level === "setup" ? "#8a8a93" : danger
     }
+    // Sensor groups stay open across refreshes, which rebuild the list.
+    property var expandedSensors: ({})
+    function sensorKey(g) { return g.kind + ":" + g.number + ":" + g.chip }
+    function toggleSensor(key) {
+        const next = Object.assign({}, expandedSensors)
+        next[key] = !next[key]
+        expandedSensors = next
+    }
+    function sensorName(g) {
+        const names = {
+            cpu: qsTr("CPU"), gpu: qsTr("Graphics"), nvme: qsTr("NVMe SSD"), disk: qsTr("Hard disk"),
+            ram: qsTr("Memory module"), network: qsTr("Network card"), wifi: qsTr("Wi-Fi"), board: qsTr("Mainboard")
+        }
+        const base = names[g.kind] || g.chip
+        return g.count > 1 ? base + " " + num(g.number, 0) : base
+    }
     function reasonText(r) {
         switch (r.code) {
         case "cpu": return qsTr("CPU at %1 %").arg(num(r.value, 0))
@@ -430,29 +446,35 @@ ApplicationWindow {
                                 width: parent.width
                                 spacing: 6
                                 Repeater {
-                                    model: (d.temps || []).concat(d.fans || [])
+                                    model: d.sensorGroups || []
+                                    delegate: SensorGroup {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        entry: modelData
+                                        name: win.sensorName(modelData)
+                                        expanded: win.expandedSensors[win.sensorKey(modelData)] === true
+                                        fmt: win
+                                        onToggled: win.toggleSensor(win.sensorKey(modelData))
+                                    }
+                                }
+                                Repeater {
+                                    model: d.fans || []
                                     delegate: RowLayout {
                                         required property var modelData
                                         Layout.fillWidth: true
+                                        Layout.preferredHeight: 26
                                         spacing: 8
+                                        Item { Layout.preferredWidth: 14 }
                                         Text {
-                                            text: modelData.chip
-                                            color: "#6f6f78"
-                                            font.pixelSize: 11
-                                            Layout.preferredWidth: 80
-                                            elide: Text.ElideRight
-                                        }
-                                        Text {
-                                            text: modelData.label
+                                            text: qsTr("Fan") + " · " + modelData.label
                                             color: "#c8c8cf"
                                             font.pixelSize: 12
                                             Layout.fillWidth: true
                                             elide: Text.ElideRight
                                         }
                                         Text {
-                                            text: modelData.rpm !== undefined ? qsTr("%1 rpm").arg(num(modelData.rpm, 0))
-                                                                              : num(modelData.celsius, 1) + " °C"
-                                            color: modelData.celsius >= 85 ? win.danger : modelData.celsius >= 75 ? win.warn : "#e6e6ea"
+                                            text: qsTr("%1 rpm").arg(num(modelData.rpm, 0))
+                                            color: "#e6e6ea"
                                             font.pixelSize: 12
                                         }
                                     }

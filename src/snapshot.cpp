@@ -4,6 +4,7 @@
 #include <QList>
 #include <QMap>
 #include <QRegularExpression>
+#include <QSet>
 #include <algorithm>
 #include <cmath>
 
@@ -47,6 +48,65 @@ QString shortGpuName(QString name) {
             return brand + model;
         }
     return name;
+}
+
+// What a hwmon chip measures, so the window can name it in the user's
+// language instead of showing driver names like r8169_0_200:00.
+QString sensorKind(const QString &chip) {
+    auto starts = [&](std::initializer_list<const char *> prefixes) {
+        for (const char *p : prefixes)
+            if (chip.startsWith(QLatin1String(p)))
+                return true;
+        return false;
+    };
+    if (starts({"k10temp", "zenpower", "coretemp", "cpu_thermal"})) return "cpu";
+    if (starts({"amdgpu", "radeon", "nouveau", "i915", "xe"})) return "gpu";
+    if (starts({"nvme"})) return "nvme";
+    if (starts({"drivetemp"})) return "disk";
+    if (starts({"spd5118", "jc42", "ee1004"})) return "ram";
+    if (starts({"r8169", "r8125", "igc", "igb", "e1000", "ixgbe", "i40e", "ice", "atlantic", "tg3", "bnxt", "mlx"})) return "network";
+    if (starts({"mt7", "iwlwifi", "ath", "rtw", "brcm"})) return "wifi";
+    if (starts({"acpitz", "nct", "it87", "asus", "thinkpad", "pch_", "f71", "w83"})) return "board";
+    return "other";
+}
+
+// One entry per device: its sensors, their average, and their maximum, in
+// a fixed order (CPU first), numbered when a kind has several devices.
+QJsonArray groupSensors(const QJsonArray &temps) {
+    static const QStringList order{"cpu", "gpu", "nvme", "disk", "ram", "network", "wifi", "board", "other"};
+    QMap<int, QJsonArray> byDevice;
+    QMap<int, QString> chips;
+    for (const auto &value : temps) {
+        const QJsonObject t = value.toObject();
+        const int d = t.value("device").toInt();
+        byDevice[d].append(QJsonObject{{"label", t.value("label")}, {"celsius", t.value("celsius")}});
+        chips[d] = t.value("chip").toString();
+    }
+    QList<QJsonObject> groups;
+    QHash<QString, int> perKind;
+    for (auto it = byDevice.begin(); it != byDevice.end(); ++it) {
+        double sum = 0, max = -1;
+        for (const auto &v : it.value()) {
+            const double c = v.toObject().value("celsius").toDouble();
+            sum += c;
+            max = std::max(max, c);
+        }
+        const QString kind = sensorKind(chips[it.key()]);
+        groups.append(QJsonObject{
+            {"kind", kind}, {"chip", chips[it.key()]}, {"number", ++perKind[kind]},
+            {"celsius", round1(sum / it.value().size())}, {"max", max}, {"sensors", it.value()},
+        });
+    }
+    std::stable_sort(groups.begin(), groups.end(), [](const QJsonObject &a, const QJsonObject &b) {
+        return order.indexOf(a.value("kind").toString()) < order.indexOf(b.value("kind").toString());
+    });
+    QJsonArray result;
+    for (QJsonObject g : groups) {
+        // "NVMe SSD 2" only when there is a first one.
+        g.insert("count", perKind.value(g.value("kind").toString()));
+        result.append(g);
+    }
+    return result;
 }
 
 } // namespace
@@ -157,6 +217,13 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
     QList<QJsonObject> nvidia;
     QList<QJsonObject> failed, running;
 
+    // The script prints one hwmon device after another but not which, so a
+    // new device starts when the chip name changes or a label repeats (two
+    // NVMe drives are both "nvme", each with its own "Composite").
+    int device = -1;
+    QString deviceChip;
+    QSet<QString> deviceLabels;
+
     const auto lines = QString::fromUtf8(output).split('\n', Qt::SkipEmptyParts);
     for (const QString &line : lines) {
         const QStringList f = line.split('\t');
@@ -164,10 +231,17 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
         if (kind == "host" && f.size() >= 2) {
             s.hostname = f[1].trimmed();
         } else if (kind == "temp" && f.size() >= 4) {
+            if (f[1] != deviceChip || deviceLabels.contains(f[2])) {
+                ++device;
+                deviceChip = f[1];
+                deviceLabels.clear();
+            }
+            deviceLabels.insert(f[2]);
             const double c = f[3].toDouble() / 1000.0;
-            // Unconnected sensors report nonsense like -273 or 255 °C.
-            if (c > -40 && c < 150)
-                temps.append(QJsonObject{{"chip", f[1]}, {"label", f[2]}, {"celsius", round1(c)}});
+            // Unsupported or unconnected sensors report nonsense like -0.2,
+            // -273, or 255 °C; nothing in a running server is at 0 °C.
+            if (c > 0.5 && c < 150)
+                temps.append(QJsonObject{{"chip", f[1]}, {"label", f[2]}, {"celsius", round1(c)}, {"device", device}});
         } else if (kind == "fan" && f.size() >= 4) {
             const int rpm = f[3].toInt();
             fans.append(QJsonObject{{"chip", f[1]}, {"label", f[2]}, {"rpm", rpm}});
@@ -211,6 +285,8 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
             break;
         }
     }
+
+    s.sensorGroups = groupSensors(temps);
 
     QJsonArray gpus;
     for (const QJsonObject &c : cards) {
@@ -376,6 +452,7 @@ QJsonObject toJson(const Snapshot &s) {
         {"agentOk", s.agentOk},
         {"agentError", s.agentError},
         {"temps", s.temps},
+        {"sensorGroups", s.sensorGroups},
         {"fans", s.fans},
         {"gpus", s.gpus},
         {"gpu", gpu},

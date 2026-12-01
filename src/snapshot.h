@@ -33,6 +33,7 @@ struct Snapshot {
     QString agentError;
     QString hostname;
     QJsonArray temps, fans, gpus, services;
+    QJsonArray sensorGroups;  // temps per device: kind, number, average, max, sensors
     double cpuTemp = -1;
     QString cpuTempSensor;
 };

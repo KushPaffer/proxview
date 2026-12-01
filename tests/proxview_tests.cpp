@@ -99,6 +99,30 @@ private slots:
         QCOMPARE(s.services[0].toObject().value("state").toString(), QString("failed"));
     }
 
+    void groupsSensorsPerDevice() {
+        Snapshot s = online();
+        Parse::agent(s, "host\tpve\n"
+                        "temp\tnvme\tComposite\t38000\n"
+                        "temp\tnvme\tSensor 1\t40000\n"
+                        "temp\tnvme\tComposite\t50000\n"
+                        "temp\tnvme\tSensor 1\t66000\n"
+                        "temp\tnvme\tSensor 2\t-200\n"
+                        "temp\tk10temp\tTctl\t40000\n"
+                        "temp\tr8169_0_200:00\ttemp1\t51000\n");
+        const QJsonArray g = s.sensorGroups;
+        QCOMPARE(g.size(), 4);
+        QCOMPARE(g[0].toObject().value("kind").toString(), QString("cpu"));
+        const QJsonObject second = g[2].toObject();
+        QCOMPARE(second.value("kind").toString(), QString("nvme"));
+        QCOMPARE(second.value("number").toInt(), 2);
+        QCOMPARE(second.value("count").toInt(), 2);
+        // The -0.2 °C reading of an unsupported sensor is left out.
+        QCOMPARE(second.value("sensors").toArray().size(), 2);
+        QCOMPARE(second.value("celsius").toDouble(), 58.0);
+        QCOMPARE(second.value("max").toDouble(), 66.0);
+        QCOMPARE(g[3].toObject().value("kind").toString(), QString("network"));
+    }
+
     void judgesHealth() {
         Snapshot s;
         QCOMPARE(evaluate(s).level, QString("setup"));

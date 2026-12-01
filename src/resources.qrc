@@ -5,6 +5,7 @@
         <file alias="GuestRow.qml">GuestRow.qml</file>
         <file alias="HelpOverlay.qml">HelpOverlay.qml</file>
         <file alias="MeterBar.qml">MeterBar.qml</file>
+        <file alias="SensorGroup.qml">SensorGroup.qml</file>
         <file alias="ServerIcon.qml">ServerIcon.qml</file>
         <file alias="SetupPage.qml">SetupPage.qml</file>
         <file alias="Sparkline.qml">Sparkline.qml</file>
