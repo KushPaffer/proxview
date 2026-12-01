@@ -132,5 +132,10 @@
   "%n sensor(s)": {
     "one": "%n Sensor",
     "other": "%n Sensoren"
-  }
+  },
+  "%n share(s)": {
+    "one": "%n Freigabe",
+    "other": "%n Freigaben"
+  },
+  "One pool, mounted as: %1": "Ein Pool, eingebunden als: %1"
 }

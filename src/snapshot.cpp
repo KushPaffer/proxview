@@ -109,6 +109,65 @@ QJsonArray groupSensors(const QJsonArray &temps) {
     return result;
 }
 
+// Network shares that report the same size and the same use sit on one
+// pool, so they count once: ugreen-images, ugreen-backup, and
+// ugreen-entertainment become "Ugreen NAS" with the three shares listed.
+QJsonArray mergeSharedPools(const QJsonArray &storages) {
+    QJsonArray result;
+    QList<QJsonArray> pools;
+    auto isShare = [](const QJsonObject &st) {
+        const QString type = st.value("type").toString();
+        return (type == "nfs" || type == "cifs") && st.value("active").toBool() && st.value("total").toDouble() > 0;
+    };
+    for (const auto &value : storages) {
+        const QJsonObject st = value.toObject();
+        if (!isShare(st)) {
+            result.append(st);
+            continue;
+        }
+        bool placed = false;
+        for (auto &pool : pools) {
+            const QJsonObject first = pool.first().toObject();
+            // Used space is read a moment apart per share, so a few MB of
+            // difference still means the same pool.
+            if (first.value("total").toDouble() == st.value("total").toDouble()
+                && std::abs(first.value("used").toDouble() - st.value("used").toDouble()) < 64.0 * 1048576) {
+                pool.append(st);
+                placed = true;
+                break;
+            }
+        }
+        if (!placed)
+            pools.append(QJsonArray{st});
+    }
+    for (const auto &pool : pools) {
+        if (pool.size() == 1) {
+            result.append(pool.first());
+            continue;
+        }
+        QStringList names;
+        for (const auto &st : pool)
+            names << st.toObject().value("name").toString();
+        QString prefix = names.first();
+        for (const QString &n : names)
+            while (!n.startsWith(prefix))
+                prefix.chop(1);
+        QStringList members;
+        for (const QString &n : names)
+            members << (n.size() > prefix.size() ? n.mid(prefix.size()) : n);
+        QString base = prefix;
+        while (!base.isEmpty() && !base.back().isLetterOrNumber())
+            base.chop(1);
+        if (!base.isEmpty())
+            base[0] = base[0].toUpper();
+        QJsonObject merged = pool.first().toObject();
+        merged.insert("name", base.isEmpty() ? QString("NAS") : base + " NAS");
+        merged.insert("members", QJsonArray::fromStringList(members));
+        result.append(merged);
+    }
+    return result;
+}
+
 } // namespace
 
 void Parse::nodeStatus(Snapshot &s, const QJsonObject &d) {
@@ -184,7 +243,7 @@ void Parse::resources(Snapshot &s, const QJsonArray &data) {
     s.guests = QJsonArray();
     for (const auto &g : guests)
         s.guests.append(g);
-    s.storages = storages;
+    s.storages = mergeSharedPools(storages);
 }
 
 void Parse::rrd(Snapshot &s, const QJsonArray &data) {

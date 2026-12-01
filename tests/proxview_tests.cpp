@@ -58,6 +58,23 @@ private slots:
         QVERIFY(s.storages[0].toObject().value("active").toBool());
     }
 
+    void mergesSharesOfOnePool() {
+        Snapshot s = online();
+        Parse::resources(s, json("["
+            "{'type': 'storage', 'storage': 'local', 'plugintype': 'dir', 'disk': 5, 'maxdisk': 10, 'status': 'available', 'node': 'pve'},"
+            "{'type': 'storage', 'storage': 'ugreen-entertainment', 'plugintype': 'nfs', 'disk': 2000000000000, 'maxdisk': 4000000000000, 'status': 'available', 'shared': 1, 'node': 'pve'},"
+            "{'type': 'storage', 'storage': 'ugreen-images', 'plugintype': 'nfs', 'disk': 2000000100000, 'maxdisk': 4000000000000, 'status': 'available', 'shared': 1, 'node': 'pve'},"
+            "{'type': 'storage', 'storage': 'ugreen-backup', 'plugintype': 'nfs', 'disk': 2000000000000, 'maxdisk': 4000000000000, 'status': 'available', 'shared': 1, 'node': 'pve'},"
+            "{'type': 'storage', 'storage': 'other-share', 'plugintype': 'nfs', 'disk': 1, 'maxdisk': 9, 'status': 'available', 'shared': 1, 'node': 'pve'}"
+            "]").array());
+        QCOMPARE(s.storages.size(), 3);
+        const QJsonObject nas = s.storages[1].toObject();
+        QCOMPARE(nas.value("name").toString(), QString("Ugreen NAS"));
+        QCOMPARE(nas.value("members").toArray().size(), 3);
+        QCOMPARE(nas.value("members").toArray()[1].toString(), QString("images"));
+        QCOMPARE(s.storages[2].toObject().value("name").toString(), QString("other-share"));
+    }
+
     void skipsEmptyRrdMinutes() {
         Snapshot s;
         Parse::rrd(s, json("["

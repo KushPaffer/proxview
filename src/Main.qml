@@ -420,11 +420,14 @@ ApplicationWindow {
                                         required property var modelData
                                         Layout.fillWidth: true
                                         label: modelData.name
-                                        detail: modelData.type + (modelData.shared ? " · " + qsTr("shared") : "")
-                                                + (modelData.active ? "" : " · " + qsTr("unavailable"))
+                                        detail: modelData.members
+                                                ? modelData.type + " · " + qsTr("%n share(s)", "", modelData.members.length)
+                                                : modelData.type + (modelData.shared ? " · " + qsTr("shared") : "")
+                                                  + (modelData.active ? "" : " · " + qsTr("unavailable"))
                                         value: modelData.total > 0 ? win.bytes(modelData.used) + " / " + win.bytes(modelData.total) : "–"
                                         level: modelData.total > 0 ? modelData.used / modelData.total : 0
                                         dimmed: !modelData.active
+                                        hint: modelData.members ? qsTr("One pool, mounted as: %1").arg(modelData.members.join(", ")) : ""
                                     }
                                 }
                             }

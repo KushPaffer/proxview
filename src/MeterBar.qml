@@ -1,4 +1,5 @@
 import QtQuick
+import QtQuick.Controls
 import QtQuick.Layouts
 
 // A named fill level: storage pools, swap, the root disk.
@@ -10,6 +11,8 @@ ColumnLayout {
     property string value
     property real level: 0
     property bool dimmed: false
+    // Shown on hover, e.g. which shares a NAS pool is mounted as.
+    property string hint
     readonly property color ink: level >= 0.95 ? "#ff6b6b" : level >= 0.85 ? "#f5a524" : theme.accent
 
     spacing: 4
@@ -49,4 +52,9 @@ ColumnLayout {
             Behavior on width { NumberAnimation { duration: 400 } }
         }
     }
+
+    HoverHandler { id: hover; enabled: meter.hint !== "" }
+    ToolTip.visible: hover.hovered
+    ToolTip.text: meter.hint
+    ToolTip.delay: 300
 }

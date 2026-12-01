@@ -18,5 +18,9 @@
   "%n sensor(s)": {
     "one": "%n sensor",
     "other": "%n sensors"
+  },
+  "%n share(s)": {
+    "one": "%n share",
+    "other": "%n shares"
   }
 }
