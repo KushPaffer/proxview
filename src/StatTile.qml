@@ -12,6 +12,12 @@ Rectangle {
     property real maximum: 100
     property real level: -1
     property string state_: "ok"
+    // The bar animates real changes only, not the jump from zero when the
+    // tile is created or the layout resizes it.
+    property bool settled: false
+    Component.onCompleted: Qt.callLater(() => tile.settled = true)
+    onWidthChanged: { settled = false; settleTimer.restart() }
+    Timer { id: settleTimer; interval: 100; onTriggered: tile.settled = true }
     // A tile that opens more, like the UPS's details.
     property bool clickable: false
     signal clicked()
@@ -69,7 +75,7 @@ Rectangle {
             height: parent.height
             radius: parent.radius
             color: tile.ink
-            Behavior on width { NumberAnimation { duration: 400 } }
+            Behavior on width { enabled: tile.settled; NumberAnimation { duration: 400 } }
         }
     }
 

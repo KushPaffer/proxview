@@ -7,8 +7,8 @@ ApplicationWindow {
     id: win
     width: 1240
     height: 920
-    minimumWidth: 1000
-    minimumHeight: 680
+    minimumWidth: 480
+    minimumHeight: 360
     visible: true
     title: "ProxView"
     color: "#0e0e10"
@@ -140,9 +140,24 @@ ApplicationWindow {
         LayoutMirroring.enabled: Qt.application.layoutDirection === Qt.RightToLeft
         LayoutMirroring.childrenInherit: true
 
-        ColumnLayout {
+        // When the window is smaller than the layout needs (a tiled window
+        // on a small screen), the page scrolls both ways instead of cutting
+        // the panels off.
+        Flickable {
+            id: page
             anchors.fill: parent
-            anchors.margins: 18
+            contentWidth: Math.max(width, 1000)
+            contentHeight: Math.max(height, 700)
+            clip: true
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: ScrollBar { policy: page.contentHeight > page.height ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+            ScrollBar.horizontal: ScrollBar { policy: page.contentWidth > page.width ? ScrollBar.AlwaysOn : ScrollBar.AlwaysOff }
+
+        ColumnLayout {
+            x: 18
+            y: 18
+            width: page.contentWidth - 36
+            height: page.contentHeight - 36
             spacing: 14
 
             // Header
@@ -296,7 +311,7 @@ ApplicationWindow {
                 StatTile {
                     Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
                     label: qsTr("CPU")
-                    value: num(d.cpuPercent, 0) + " %" + (d.cpuTemp >= 0 ? "  ·  " + num(d.cpuTemp, 0) + " °C" : "")
+                    value: num(d.cpuPercent, 0) + " %" + (d.cpuTemp >= 0 ? "  /  " + num(d.cpuTemp, 0) + " °C" : "")
                     detail: qsTr("%n thread(s)", "", d.cpus || 0) + " · " + d.cpuModel
                     history: d.history ? d.history.cpu : []
                     state_: win.levelOf(["cpu", "temperature"])
@@ -346,11 +361,13 @@ ApplicationWindow {
                 }
                 // Each UPS: charge, mains or battery, runtime, draw; a click
                 // (or U) shows everything else it reports.
+                // Over the count, so a poll's fresh array updates the tile
+                        // instead of rebuilding it (the bar would grow from zero).
                 Repeater {
-                    model: win.upses
+                    model: win.upses.length
                     delegate: StatTile {
-                        required property var modelData
                         required property int index
+                        readonly property var modelData: win.upses[index] || ({})
                         readonly property bool low: modelData.lowBattery || (modelData.onBattery && modelData.charge >= 0 && modelData.charge < 30)
                         Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
                         label: win.upses.length > 1 ? qsTr("UPS %1").arg(modelData.name) : qsTr("UPS")
@@ -660,6 +677,7 @@ ApplicationWindow {
                     }
                 }
             }
+        }
         }
 
         UpsDetails {
