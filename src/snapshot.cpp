@@ -168,6 +168,22 @@ QJsonArray mergeSharedPools(const QJsonArray &storages) {
     return result;
 }
 
+// Proxmox's "local" storage is a directory on the system disk, which the
+// window already shows as the system disk; a directory storage of exactly
+// the root filesystem's size and use is that disk again and is left out.
+QJsonArray withoutRootDuplicates(const Snapshot &s) {
+    QJsonArray result;
+    for (const auto &value : s.storages) {
+        const QJsonObject st = value.toObject();
+        const bool onRoot = st.value("type").toString() == "dir" && s.rootTotal > 0
+                            && std::abs(st.value("total").toDouble() - double(s.rootTotal)) < 1048576
+                            && std::abs(st.value("used").toDouble() - double(s.rootUsed)) < 64.0 * 1048576;
+        if (!onRoot)
+            result.append(st);
+    }
+    return result;
+}
+
 } // namespace
 
 void Parse::nodeStatus(Snapshot &s, const QJsonObject &d) {
@@ -427,7 +443,7 @@ Health evaluate(const Snapshot &s) {
     }
     if (s.rootTotal > 0)
         check("storage", double(s.rootUsed) / s.rootTotal * 100, 85, 95, "/");
-    for (const auto &value : s.storages) {
+    for (const auto &value : withoutRootDuplicates(s)) {
         const QJsonObject st = value.toObject();
         if (st.value("active").toBool() && st.value("total").toDouble() > 0)
             check("storage", st.value("used").toDouble() / st.value("total").toDouble() * 100, 85, 95,
@@ -502,7 +518,7 @@ QJsonObject toJson(const Snapshot &s) {
         {"netOut", s.netOut},
         {"history", s.history},
         {"guests", s.guests},
-        {"storages", s.storages},
+        {"storages", withoutRootDuplicates(s)},
         {"vmsRunning", vmsRunning},
         {"vms", vms},
         {"containersRunning", ctsRunning},

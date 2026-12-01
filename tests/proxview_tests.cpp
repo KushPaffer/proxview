@@ -75,6 +75,20 @@ private slots:
         QCOMPARE(s.storages[2].toObject().value("name").toString(), QString("other-share"));
     }
 
+    void hidesTheLocalDirectoryOnTheSystemDisk() {
+        Snapshot s = online();
+        s.rootUsed = 6000000000;
+        s.rootTotal = 225000000000;
+        Parse::resources(s, json("["
+            "{'type': 'storage', 'storage': 'local', 'plugintype': 'dir', 'disk': 6000001000, 'maxdisk': 225000000000, 'status': 'available', 'node': 'pve'},"
+            "{'type': 'storage', 'storage': 'gmkpool', 'plugintype': 'lvm', 'disk': 6000000000, 'maxdisk': 225000000000, 'status': 'available', 'node': 'pve'},"
+            "{'type': 'storage', 'storage': 'isos', 'plugintype': 'dir', 'disk': 5, 'maxdisk': 900000000000, 'status': 'available', 'node': 'pve'}"
+            "]").array());
+        const QJsonArray shown = toJson(s).value("storages").toArray();
+        QCOMPARE(shown.size(), 2);
+        QCOMPARE(shown[0].toObject().value("name").toString(), QString("gmkpool"));
+    }
+
     void skipsEmptyRrdMinutes() {
         Snapshot s;
         Parse::rrd(s, json("["
