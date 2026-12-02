@@ -330,7 +330,7 @@ void Parse::cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &res
                 {"name", o.value("name").toString()},
                 {"ip", o.value("ip").toString()},
                 {"online", o.value("online").toInt() == 1},
-                {"local", o.value("local").toInt() == 1 || o.value("name").toString() == s.node},
+                {"local", o.value("local").toInt() == 1 || (!s.homeNode.isEmpty() && o.value("name").toString() == s.homeNode)},
             });
         }
     }
@@ -339,7 +339,7 @@ void Parse::cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &res
             members.append(QJsonObject{
                 {"name", it.key()}, {"ip", QString()},
                 {"online", it.value().value("status").toString() == "online"},
-                {"local", it.key() == s.node},
+                {"local", it.key() == (s.homeNode.isEmpty() ? s.node : s.homeNode)},
             });
 
     std::sort(members.begin(), members.end(), [](const QJsonObject &a, const QJsonObject &b) {
@@ -351,10 +351,11 @@ void Parse::cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &res
         const QString name = n.value("name").toString();
         const QJsonObject r = load.value(name);
         const bool online = n.value("online").toBool();
-        const bool local = n.value("local").toBool();
+        // The node this window reads has fresher numbers of its own.
+        const bool local = name == s.node;
+        n.insert("shown", local);
         const QJsonObject more = details.value(name).toObject();
         const QList<int> g = guests.value(name, {0, 0, 0, 0});
-        // The node this window reads has fresher numbers of its own.
         const double cpu = local && s.cpu >= 0 ? s.cpu : online ? number(r.value("cpu")) : -1;
         n.insert("cpuPercent", cpu >= 0 ? round1(cpu * 100) : -1);
         n.insert("cpus", local && s.cpus > 0 ? s.cpus : int(number(r.value("maxcpu"), 0)));
@@ -367,7 +368,7 @@ void Parse::cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &res
         n.insert("containersRunning", g[3]);
         n.insert("cpuModel", local ? s.cpuModel : more.value("cpuModel").toString());
         n.insert("pveVersion", local ? s.pveVersion : more.value("pveVersion").toString());
-        n.insert("hardware", local ? s.hardware : QString());
+        n.insert("hardware", local ? s.hardware : more.value("hardware").toString());
         s.nodes.append(n);
     }
 }
@@ -623,7 +624,7 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
     // its model only now, from the script.
     for (int i = 0; i < s.nodes.size(); ++i) {
         QJsonObject n = s.nodes[i].toObject();
-        if (n.value("local").toBool() && !s.hardware.isEmpty()) {
+        if (n.value("shown").toBool() && !s.hardware.isEmpty()) {
             n.insert("hardware", s.hardware);
             s.nodes[i] = n;
         }
@@ -762,6 +763,7 @@ QJsonObject toJson(const Snapshot &s) {
         {"error", s.error},
         {"fetchedAt", double(s.fetchedAt)},
         {"node", s.node},
+        {"homeNode", s.homeNode.isEmpty() ? s.node : s.homeNode},
         {"hostname", s.hostname},
         {"pveVersion", s.pveVersion},
         {"kernel", s.kernel},

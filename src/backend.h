@@ -47,6 +47,9 @@ public:
     bool probing() const { return m_probing; }
 
     Q_INVOKABLE void refresh();
+    // Shows another node of the cluster; its own name or "" goes back to
+    // the node at the address.
+    Q_INVOKABLE void selectNode(const QString &name);
     // Fetches the certificate fingerprint for the user to confirm.
     Q_INVOKABLE void probe(const QString &host, int port);
     // Saves the connection; an empty secret keeps the stored one. Returns an

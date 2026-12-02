@@ -72,10 +72,18 @@ Omarchy. It runs on any Wayland or X11 desktop; the bar icon is Omarchy's.
 
 **Clusters:** ProxView lists every node of the cluster, with whether it
 is online, what machine it is, its CPU and memory, and its guests. A
-standalone server shows up as its one node. Guests, storage, and sensors
-are those of the node at the address you enter; for another node's, enter
-that node's address. The machine's model comes from the setup block's
-script, so after updating ProxView, run the block once more.
+standalone server shows up as its one node. Click a node to show its CPU,
+memory, guests, and storage in the window; click the node at the address
+you entered to go back. Its sensors, services, graphics, and UPS come from
+that node's own stats script, which ProxView reaches at the node's cluster
+address with the same key, so run the setup block in that node's shell
+too. A node that goes down switches the window back. The machine's model
+comes from the setup block's script, so after updating ProxView, run the
+block once more.
+
+Answers are size-limited: ProxView refuses Proxmox replies over 16 MiB and
+stats script output over 4 MiB instead of holding them in memory, and the
+bar widget reads at most 4 MiB from `proxview status --json`.
 
 ## Remove
 

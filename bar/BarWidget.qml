@@ -112,10 +112,11 @@ Panel {
   }
 
   // proxview prints its JSON even when the server is down (and exits 1
-  // then), so stdout is read whatever the exit code.
+  // then), so stdout is read whatever the exit code. At most 4 MiB of it
+  // is collected; the real line is a few KiB. 127 still means not installed.
   Process {
     id: reader
-    command: ["proxview", "status", "--json"]
+    command: ["sh", "-c", "command -v proxview >/dev/null || exit 127; proxview status --json | head -c 4194304"]
     stdout: StdioCollector {
       waitForEnd: true
       onStreamFinished: {

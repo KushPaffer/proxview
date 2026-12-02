@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QHash>
 #include <QJsonArray>
 #include <QNetworkAccessManager>
 #include <QObject>
@@ -29,6 +30,17 @@ public:
     bool busy() const { return m_pending > 0; }
     const Snapshot &snapshot() const { return m_snapshot; }
 
+    // Which node of the cluster to show; empty, or the node at the address
+    // itself, shows that one. A node that can't be read falls back to it.
+    void selectNode(const QString &name);
+    QString selectedNode() const { return m_selected; }
+
+    // Answers larger than these are refused rather than held in memory: no
+    // Proxmox reply or stats script output comes anywhere near them.
+    static constexpr qint64 kMaxApiBytes = 16 * 1024 * 1024;
+    static constexpr qint64 kMaxAgentBytes = 4 * 1024 * 1024;
+    static constexpr qint64 kMaxAgentErrorBytes = 64 * 1024;
+
     // The server's certificate fingerprint (SHA-256, AB:CD:…), fetched
     // without trusting it, so the user can compare it with the web UI.
     static void fetchFingerprint(const QString &host, int port, QObject *context,
@@ -50,19 +62,24 @@ private:
     // whole snapshot (another node of the cluster may be down).
     void request(const QString &path, std::function<void(const QJsonValue &)> handle, bool optional = false);
     void requestNodeData();
-    void startAgent();
+    void startAgent(const QString &host, const QString &node);
     void done();
     void fail(const QString &code, const QString &message);
 
     QString m_directory;
     Config m_config;
     QNetworkAccessManager m_network;
-    QString m_node;
+    QString m_node;              // the node at the address the user entered
+    QString m_selected;          // the node the user picked; empty for m_node
+    QString m_shown;             // the node the running fetch reads
+    bool m_restart = false;      // the pick changed mid-fetch: fetch again
+    QHash<QString, QString> m_nodeIps;
     Snapshot m_building, m_snapshot;
     int m_pending = 0;
     QJsonArray m_rrd;
     QJsonObject m_nodeDetails;   // per remote node: CPU model, PVE version
     QStringList m_remoteNodes;   // the other online nodes, from the last poll
     qint64 m_rrdAt = 0;
+    QString m_rrdNode;
     QPointer<QProcess> m_ssh;
 };

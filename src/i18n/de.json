@@ -230,5 +230,13 @@
   "this node": "dieser Node",
   "unavailable": "nicht verfügbar",
   "up %1": "läuft seit %1",
-  "yes": "ja"
+  "yes": "ja",
+  "%1 doesn't accept ProxView's key yet. Run the setup block in that node's shell.": "%1 akzeptiert ProxViews Schlüssel noch nicht. Führ den Einrichtungsblock in der Shell dieses Nodes aus.",
+  "Click a node to show it": "Klick auf einen Node, um ihn anzuzeigen",
+  "Click a node to show it · %1 is the one in the settings": "Klick auf einen Node, um ihn anzuzeigen · %1 ist der aus den Einstellungen",
+  "loading…": "lädt…",
+  "shown": "angezeigt",
+  "The server's answer was larger than %1 MiB.": "Die Antwort des Servers war größer als %1 MiB.",
+  "The stats script printed more than %1 MiB; ProxView stopped reading it.": "Das Stats-Skript hat mehr als %1 MiB ausgegeben; ProxView hat das Lesen abgebrochen.",
+  "this node · shown": "dieser Node · angezeigt"
 }

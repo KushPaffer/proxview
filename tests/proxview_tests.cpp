@@ -253,6 +253,35 @@ private slots:
         QCOMPARE(evaluate(s).level, QString("critical"));
     }
 
+    // A picked node is shown with its own fresh numbers; the node at the
+    // address stays marked as such and keeps the model it reported earlier.
+    void showsAPickedNode() {
+        Snapshot s = online();
+        s.node = "pve2";
+        s.homeNode = "pve";
+        s.cpu = 0.75;
+        s.cpus = 4;
+        s.cpuModel = "Intel N100";
+        const QJsonArray status = json("[{'type':'cluster','name':'home','quorate':1,'nodes':2},"
+                                       "{'type':'node','name':'pve','local':1,'online':1,'ip':'10.0.0.2'},"
+                                       "{'type':'node','name':'pve2','local':0,'online':1,'ip':'10.0.0.3'}]").array();
+        const QJsonArray resources = json("[{'type':'node','node':'pve','status':'online','cpu':0.1,'maxcpu':12,'mem':1,'maxmem':2},"
+                                          "{'type':'node','node':'pve2','status':'online','cpu':0.2,'maxcpu':4,'mem':3,'maxmem':8}]").array();
+        QJsonObject home = Parse::nodeDetails(json("{'cpuinfo':{'model':'AMD Ryzen 7','cpus':12}}").object());
+        home.insert("hardware", "GMKtec M6 Ultra");
+        Parse::cluster(s, status, resources, QJsonObject{{"pve", home}});
+        const QJsonObject first = s.nodes[0].toObject(), second = s.nodes[1].toObject();
+        QVERIFY(first.value("local").toBool());
+        QVERIFY(!first.value("shown").toBool());
+        QCOMPARE(first.value("hardware").toString(), QString("GMKtec M6 Ultra"));
+        QCOMPARE(first.value("cpuModel").toString(), QString("AMD Ryzen 7"));
+        QVERIFY(!second.value("local").toBool());
+        QVERIFY(second.value("shown").toBool());
+        QCOMPARE(second.value("cpuPercent").toDouble(), 75.0);
+        QCOMPARE(second.value("cpuModel").toString(), QString("Intel N100"));
+        QCOMPARE(toJson(s).value("homeNode").toString(), QString("pve"));
+    }
+
     void namesTheHardware() {
         QCOMPARE(Parse::hardwareName({{"sys_vendor", "Micro-Star International Co., Ltd."}, {"product_name", "MS-01"}}),
                  QString("Micro-Star International MS-01"));
@@ -263,7 +292,7 @@ private slots:
         QCOMPARE(Parse::hardwareName({{"sys_vendor", "LENOVO"}, {"product_name", "LENOVO ThinkCentre"}}), QString("LENOVO ThinkCentre"));
         QCOMPARE(Parse::hardwareName({{"product_name", "To Be Filled By O.E.M."}}), QString());
         Snapshot s;
-        s.nodes = QJsonArray{QJsonObject{{"name", "pve"}, {"local", true}, {"hardware", ""}}};
+        s.nodes = QJsonArray{QJsonObject{{"name", "pve"}, {"local", true}, {"shown", true}, {"hardware", ""}}};
         Parse::agent(s, "host\tpve\ndmi\tsys_vendor\tIntel Corporation\ndmi\tproduct_name\tNUC12WSHi7\n");
         QCOMPARE(s.nodes[0].toObject().value("hardware").toString(), s.hardware);
         QCOMPARE(s.hardware, QString("Intel NUC12WSHi7"));

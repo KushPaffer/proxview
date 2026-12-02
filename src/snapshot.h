@@ -18,7 +18,8 @@ struct Snapshot {
     QString error;       // the detail, for the window
     qint64 fetchedAt = 0;
 
-    QString node;
+    QString node;        // the node shown: the one at the address, or the one picked
+    QString homeNode;    // the node at the address the user entered
     double cpu = -1;     // 0…1 over all cores
     int cpus = 0;
     QString cpuModel;
@@ -49,7 +50,7 @@ struct Snapshot {
     // still lists itself as the one node.
     QString clusterName;
     bool quorate = true;
-    QJsonArray nodes;     // name, local, online, ip, cpuPercent, mem…, guests, cpuModel, hardware
+    QJsonArray nodes;     // name, local (at the address), shown, online, ip, cpuPercent, mem…, guests, cpuModel, hardware
 };
 
 namespace Parse {

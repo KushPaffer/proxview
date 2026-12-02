@@ -2,12 +2,20 @@ import QtQuick
 import QtQuick.Layouts
 
 // One node of the cluster: whether it is up, what machine it is, and how
-// busy it is. The node this window reads is marked.
+// busy it is. The node the window shows is outlined; in a cluster a click
+// on another online node shows that one instead.
 Rectangle {
     id: card
 
     required property var node
     required property var fmt
+    property bool pickable: false
+    property bool pending: false   // clicked, its numbers are on the way
+
+    signal picked()
+
+    readonly property bool shown: node.shown === true
+    readonly property bool marked: shown || pending
 
     readonly property bool online: node.online === true
     readonly property real memLevel: node.memTotal > 0 ? node.memUsed / node.memTotal : 0
@@ -15,10 +23,23 @@ Rectangle {
     readonly property string kind: node.hardware ? node.hardware + (node.cpuModel ? " · " + node.cpuModel : "")
                                  : node.cpuModel || ""
 
-    color: node.local ? "#1b1b21" : "#16161a"
-    border.color: node.local ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, 0.45) : "#24242a"
+    color: marked ? "#1b1b21" : hover.containsMouse && pickable ? "#19191e" : "#16161a"
+    border.color: marked ? Qt.rgba(theme.accent.r, theme.accent.g, theme.accent.b, pending && !shown ? 0.25 : 0.45)
+                : hover.containsMouse && pickable ? "#33333b" : "#24242a"
     radius: theme.radius
     opacity: online ? 1 : 0.6
+
+    Accessible.role: pickable ? Accessible.Button : Accessible.StaticText
+    Accessible.name: node.name
+
+    MouseArea {
+        id: hover
+        anchors.fill: parent
+        hoverEnabled: true
+        enabled: card.pickable
+        cursorShape: card.pickable && !card.shown ? Qt.PointingHandCursor : Qt.ArrowCursor
+        onClicked: if (!card.shown) card.picked()
+    }
 
     ColumnLayout {
         anchors { fill: parent; leftMargin: 14; rightMargin: 14; topMargin: 10; bottomMargin: 10 }
@@ -37,12 +58,15 @@ Rectangle {
                 font.pixelSize: 15
                 font.weight: Font.DemiBold
                 elide: Text.ElideRight
-                Layout.fillWidth: !card.node.local
+                Layout.fillWidth: !card.node.local && !card.marked
             }
             Text {
-                visible: card.node.local
-                text: qsTr("this node")
-                color: theme.accent
+                // The node at the address in the settings, and which one is on screen.
+                visible: card.node.local || card.marked
+                text: card.pending && !card.shown ? qsTr("loading…")
+                    : card.shown && card.pickable ? (card.node.local ? qsTr("this node · shown") : qsTr("shown"))
+                    : qsTr("this node")
+                color: card.marked ? theme.accent : "#8a8a93"
                 font.pixelSize: 11
                 font.weight: Font.DemiBold
                 Layout.fillWidth: true

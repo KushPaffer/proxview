@@ -32,6 +32,21 @@ ApplicationWindow {
     property bool settingsOpen: !backend.configured
     property bool runningOnly: false
     property int detailsUps: -1   // which UPS's details are open, -1 none
+    property string pendingNode: ""   // a node clicked in the cluster strip, until it is shown
+    readonly property var shownNode: hasData ? (d.nodes || []).find(n => n.shown) || ({}) : ({})
+    readonly property bool pickedNode: hasData && d.node !== d.homeNode
+
+    // A pick that was dropped mid-fetch never emits, so the next snapshot
+    // is the picked node, or the address's own when it couldn't be read.
+    Connections {
+        target: backend
+        function onUpdated() { win.pendingNode = "" }
+    }
+
+    function pickNode(name) {
+        pendingNode = name === d.node ? "" : name
+        backend.selectNode(name)
+    }
 
     // Numbers follow the Omarchy language's separators; reading
     // translator.language makes bindings re-render when it changes.
@@ -177,7 +192,7 @@ ApplicationWindow {
                     font.weight: Font.DemiBold
                 }
                 Text {
-                    text: win.hasData && d.node ? d.node + " · " + backend.host : backend.host
+                    text: win.hasData && d.node ? d.node + " · " + (win.pickedNode && win.shownNode.ip ? win.shownNode.ip : backend.host) : backend.host
                     color: "#5d5d66"
                     font.pixelSize: 13
                     Layout.alignment: Qt.AlignBaseline
@@ -419,6 +434,13 @@ ApplicationWindow {
                         color: d.cluster && !d.cluster.quorate ? win.danger : "#6f6f78"
                         font.pixelSize: 12
                     }
+                    Text {
+                        visible: (d.nodes || []).filter(n => n.online).length > 1
+                        text: win.pickedNode ? qsTr("Click a node to show it · %1 is the one in the settings").arg(d.homeNode)
+                                             : qsTr("Click a node to show it")
+                        color: "#5d5d66"
+                        font.pixelSize: 11
+                    }
                     Item { Layout.fillWidth: true }
                     Text {
                         visible: d.agentOutdated === true || d.upsOutdated === true
@@ -446,6 +468,9 @@ ApplicationWindow {
                         required property var modelData
                         node: modelData
                         fmt: win
+                        pickable: modelData.online === true && nodeList.count > 1
+                        pending: win.pendingNode === modelData.name && !modelData.shown
+                        onPicked: win.pickNode(modelData.name)
                         width: nodeList.cardWidth
                         height: nodeList.height
                     }

@@ -31,7 +31,21 @@ void Poller::setConfig(const Config &config) {
         m_rrdAt = 0;
         m_nodeDetails = QJsonObject();
         m_remoteNodes.clear();
+        m_selected.clear();
+        m_nodeIps.clear();
+        m_rrdNode.clear();
     }
+}
+
+void Poller::selectNode(const QString &name) {
+    const QString pick = name == m_node ? QString() : name;
+    if (pick == m_selected)
+        return;
+    m_selected = pick;
+    if (busy())
+        m_restart = true;  // done() starts over with the new pick
+    else
+        fetch();
 }
 
 QString Poller::formatFingerprint(const QByteArray &digest) {
@@ -54,10 +68,17 @@ void Poller::fetch() {
         return;
     }
 
+    // A picked node is read through its own address: the API answers for
+    // the whole cluster at any node, the stats script only for its own.
+    if (!m_selected.isEmpty() && !m_nodeIps.contains(m_selected))
+        m_selected.clear();
+    m_shown = m_selected.isEmpty() ? m_node : m_selected;
+    const QString agentHost = m_selected.isEmpty() ? m_config.host : m_nodeIps.value(m_selected);
+
     // One count for the API chain, one for SSH; each part calls done() once.
     m_pending = 1 + (m_building.agentConfigured ? 1 : 0);
     if (m_building.agentConfigured)
-        startAgent();
+        startAgent(agentHost, m_selected);
     if (m_node.isEmpty()) {
         // In a cluster every node answers for all of them; the one marked
         // local is the node at the address the user entered, the one to show.
@@ -67,6 +88,7 @@ void Poller::fetch() {
                 if (o.value("type").toString() == "node" && o.value("local").toInt() == 1)
                     m_node = o.value("name").toString();
             }
+            m_shown = m_node;
             if (!m_node.isEmpty()) {
                 requestNodeData();
                 return;
@@ -75,6 +97,7 @@ void Poller::fetch() {
                 const QJsonArray list = nodes.toArray();
                 if (!list.isEmpty())
                     m_node = list.first().toObject().value("node").toString();
+                m_shown = m_node;
                 if (m_node.isEmpty())
                     fail("permission", tr("The token can't see any node. Give it the PVEAuditor role on /."));
                 else
@@ -87,10 +110,16 @@ void Poller::fetch() {
 }
 
 void Poller::requestNodeData() {
-    m_building.node = m_node;
-    const bool needRrd = QDateTime::currentSecsSinceEpoch() - m_rrdAt > 55;
+    m_building.node = m_shown;
+    m_building.homeNode = m_node;
+    const bool picked = m_shown != m_node;
+    const bool needRrd = m_rrdNode != m_shown || QDateTime::currentSecsSinceEpoch() - m_rrdAt > 55;
     // The other nodes' CPU model and version hardly change: once a minute.
-    const QStringList remotes = needRrd ? m_remoteNodes : QStringList();
+    // After a switch the node that was shown so far joins them at once.
+    QStringList remotes = needRrd ? m_remoteNodes : QStringList();
+    remotes.removeAll(m_shown);
+    if (needRrd && picked && !remotes.contains(m_node))
+        remotes << m_node;
     // The API chain counts as one; its parts share a counter of their own.
     auto parts = std::make_shared<int>(3 + (needRrd ? 1 : 0) + int(remotes.size()));
     auto cluster = std::make_shared<QJsonArray>();
@@ -98,21 +127,27 @@ void Poller::requestNodeData() {
     auto partDone = [this, parts, cluster, resources] {
         // After a failure, fail() has already ended the API chain.
         if (--*parts == 0 && m_building.errorCode.isEmpty()) {
-            Parse::rrd(m_building, m_rrd);
+            if (m_rrdNode == m_shown)
+                Parse::rrd(m_building, m_rrd);
             Parse::cluster(m_building, *cluster, *resources, m_nodeDetails);
             m_remoteNodes.clear();
             for (const auto &n : m_building.nodes)
-                if (!n.toObject().value("local").toBool() && n.toObject().value("online").toBool())
+                if (!n.toObject().value("shown").toBool() && n.toObject().value("online").toBool())
                     m_remoteNodes << n.toObject().value("name").toString();
             m_building.online = m_building.errorCode.isEmpty();
             done();
         }
     };
-    const QString node = "/nodes/" + QUrl::toPercentEncoding(m_node);
+    const QString node = "/nodes/" + QUrl::toPercentEncoding(m_shown);
+    // A picked node that went down can't answer; show the address's own then.
     request(node + "/status", [this, partDone](const QJsonValue &data) {
+        if (!data.isObject() && m_shown != m_node) {
+            m_selected.clear();
+            m_restart = true;
+        }
         Parse::nodeStatus(m_building, data.toObject());
         partDone();
-    });
+    }, picked);
     request("/cluster/resources", [this, partDone, resources](const QJsonValue &data) {
         *resources = data.toArray();
         Parse::resources(m_building, *resources);
@@ -123,15 +158,23 @@ void Poller::requestNodeData() {
         partDone();
     }, true);
     if (needRrd)
-        request(node + "/rrddata?timeframe=hour&cf=AVERAGE", [this, partDone](const QJsonValue &data) {
+        request(node + "/rrddata?timeframe=hour&cf=AVERAGE", [this, partDone, shown = m_shown](const QJsonValue &data) {
             m_rrd = data.toArray();
             m_rrdAt = QDateTime::currentSecsSinceEpoch();
+            m_rrdNode = shown;
             partDone();
         });
     for (const QString &name : remotes)
         request("/nodes/" + QUrl::toPercentEncoding(name) + "/status", [this, partDone, name](const QJsonValue &data) {
-            if (data.isObject())
-                m_nodeDetails.insert(name, Parse::nodeDetails(data.toObject()));
+            if (data.isObject()) {
+                // The machine's model comes from that node's stats script,
+                // only while it is shown; it stays known after.
+                QJsonObject d = Parse::nodeDetails(data.toObject());
+                const QString hardware = m_nodeDetails.value(name).toObject().value("hardware").toString();
+                if (!hardware.isEmpty())
+                    d.insert("hardware", hardware);
+                m_nodeDetails.insert(name, d);
+            }
             partDone();
         }, true);
 }
@@ -159,6 +202,16 @@ void Poller::request(const QString &path, std::function<void(const QJsonValue &)
     req.setSslConfiguration(ssl);
 
     QNetworkReply *reply = m_network.get(req);
+    // Refuse oversized answers instead of buffering them: the read buffer
+    // stops at the limit, and crossing it aborts the reply.
+    reply->setReadBufferSize(kMaxApiBytes + 1);
+    auto tooLarge = std::make_shared<bool>(false);
+    connect(reply, &QNetworkReply::downloadProgress, reply, [reply, tooLarge](qint64 received, qint64 total) {
+        if (!*tooLarge && (received > kMaxApiBytes || total > kMaxApiBytes)) {
+            *tooLarge = true;
+            reply->abort();
+        }
+    });
     const QString pinned = m_config.fingerprint;
     auto matches = [pinned](QNetworkReply *r) {
         const QSslCertificate cert = r->sslConfiguration().peerCertificate();
@@ -177,7 +230,7 @@ void Poller::request(const QString &path, std::function<void(const QJsonValue &)
             reply->abort();
         }
     });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, handle, matches, verified, mismatch, optional] {
+    connect(reply, &QNetworkReply::finished, this, [this, reply, handle, matches, verified, mismatch, optional, tooLarge] {
         reply->deleteLater();
         if (!m_building.errorCode.isEmpty())  // an earlier part already failed
             return;
@@ -185,6 +238,13 @@ void Poller::request(const QString &path, std::function<void(const QJsonValue &)
         const bool carriesCertificate = !reply->sslConfiguration().peerCertificate().isNull();
         if (*mismatch || (carriesCertificate && !*verified && !matches(reply))) {
             fail("certificate", tr("The server's certificate changed. If you renewed it, confirm the new one in the settings."));
+            return;
+        }
+        if (*tooLarge || reply->bytesAvailable() > kMaxApiBytes) {
+            if (optional)
+                handle(QJsonValue());
+            else
+                fail("unreachable", tr("The server's answer was larger than %1 MiB.").arg(kMaxApiBytes / 1048576));
             return;
         }
         if (optional && (status >= 400 || reply->error() != QNetworkReply::NoError)) {
@@ -203,7 +263,7 @@ void Poller::request(const QString &path, std::function<void(const QJsonValue &)
             fail("unreachable", reply->errorString());
             return;
         }
-        handle(QJsonDocument::fromJson(reply->readAll()).object().value("data"));
+        handle(QJsonDocument::fromJson(reply->read(kMaxApiBytes)).object().value("data"));
     });
 }
 
@@ -216,7 +276,7 @@ void Poller::fail(const QString &code, const QString &message) {
     }
 }
 
-void Poller::startAgent() {
+void Poller::startAgent(const QString &host, const QString &node) {
     auto *ssh = new QProcess(this);
     m_ssh = ssh;
     QString runtime = qEnvironmentVariable("XDG_RUNTIME_DIR");
@@ -243,7 +303,25 @@ void Poller::startAgent() {
         "-o", "ControlPath=" + runtime + "/proxview-ssh-%C",
         "-o", "ControlPersist=90",
         "-o", "LogLevel=ERROR",
-        m_config.sshUser + "@" + m_config.host,
+        m_config.sshUser + "@" + host,
+    });
+    // stdout and stderr are drained as they come, each up to its limit; an
+    // agent that talks more than that is cut off.
+    auto out = std::make_shared<QByteArray>();
+    auto err = std::make_shared<QByteArray>();
+    auto tooLarge = std::make_shared<bool>(false);
+    connect(ssh, &QProcess::readyReadStandardOutput, ssh, [ssh, out, tooLarge] {
+        out->append(ssh->readAllStandardOutput());
+        if (out->size() > kMaxAgentBytes && !*tooLarge) {
+            *tooLarge = true;
+            out->clear();
+            ssh->kill();
+        }
+    });
+    connect(ssh, &QProcess::readyReadStandardError, ssh, [ssh, err] {
+        err->append(ssh->readAllStandardError());
+        if (err->size() > kMaxAgentErrorBytes)
+            err->remove(0, err->size() - kMaxAgentErrorBytes);
     });
     auto *timeout = new QTimer(ssh);
     timeout->setSingleShot(true);
@@ -255,20 +333,26 @@ void Poller::startAgent() {
         ssh->deleteLater();
         done();
     });
-    connect(ssh, &QProcess::finished, this, [this, ssh](int code, QProcess::ExitStatus status) {
+    connect(ssh, &QProcess::finished, this, [this, ssh, out, err, tooLarge, node](int code, QProcess::ExitStatus status) {
         ssh->deleteLater();
-        const QString err = QString::fromUtf8(ssh->readAllStandardError()).trimmed();
-        if (status != QProcess::NormalExit) {
+        out->append(ssh->readAllStandardOutput());
+        err->append(ssh->readAllStandardError());
+        const QString error = QString::fromUtf8(err->right(kMaxAgentErrorBytes)).trimmed();
+        if (*tooLarge || out->size() > kMaxAgentBytes) {
+            m_building.agentError = tr("The stats script printed more than %1 MiB; ProxView stopped reading it.").arg(kMaxAgentBytes / 1048576);
+        } else if (status != QProcess::NormalExit) {
             m_building.agentError = tr("The SSH connection timed out");
         } else if (code != 0) {
-            if (err.contains("Permission denied"))
-                m_building.agentError = tr("The server doesn't accept ProxView's key yet. Run the setup block on the Proxmox shell.");
-            else if (err.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") || err.contains("Host key verification failed"))
+            if (error.contains("Permission denied"))
+                m_building.agentError = node.isEmpty()
+                    ? tr("The server doesn't accept ProxView's key yet. Run the setup block on the Proxmox shell.")
+                    : tr("%1 doesn't accept ProxView's key yet. Run the setup block in that node's shell.").arg(node);
+            else if (error.contains("REMOTE HOST IDENTIFICATION HAS CHANGED") || error.contains("Host key verification failed"))
                 m_building.agentError = tr("The server's SSH host key changed. If you reinstalled it, forget the old host key in the settings.");
             else
-                m_building.agentError = err.isEmpty() ? tr("ssh exited with code %1").arg(code) : err.section('\n', -1);
+                m_building.agentError = error.isEmpty() ? tr("ssh exited with code %1").arg(code) : error.section('\n', -1);
         } else {
-            Parse::agent(m_building, ssh->readAllStandardOutput());
+            Parse::agent(m_building, *out);
         }
         done();
     });
@@ -280,6 +364,30 @@ void Poller::startAgent() {
 void Poller::done() {
     if (m_pending <= 0 || --m_pending > 0)
         return;
+    // The pick changed, or the picked node is gone: this snapshot shows the
+    // wrong node, so it is dropped and the right one fetched.
+    if (m_restart) {
+        m_restart = false;
+        QTimer::singleShot(0, this, &Poller::fetch);
+        return;
+    }
+    // Addresses for picking a node, and each node's model once its stats
+    // script has told it.
+    if (!m_building.hardware.isEmpty() && !m_building.node.isEmpty()) {
+        QJsonObject d = m_nodeDetails.value(m_building.node).toObject();
+        d.insert("hardware", m_building.hardware);
+        m_nodeDetails.insert(m_building.node, d);
+    }
+    for (int i = 0; i < m_building.nodes.size(); ++i) {
+        QJsonObject n = m_building.nodes[i].toObject();
+        const QString name = n.value("name").toString();
+        if (!n.value("ip").toString().isEmpty())
+            m_nodeIps.insert(name, n.value("ip").toString());
+        if (n.value("hardware").toString().isEmpty()) {
+            n.insert("hardware", m_nodeDetails.value(name).toObject().value("hardware").toString());
+            m_building.nodes[i] = n;
+        }
+    }
     m_building.fetchedAt = QDateTime::currentMSecsSinceEpoch();
     if (!m_building.agentConfigured)
         m_building.agentError.clear();

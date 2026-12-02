@@ -8,6 +8,8 @@ Backend::Backend(const QString &configDirectory, QObject *parent)
     : QObject(parent), m_directory(configDirectory), m_poller(configDirectory) {
     connect(&m_poller, &Poller::finished, this, [this] {
         const Snapshot &s = m_poller.snapshot();
+        if (s.node != m_data.value("node").toString())
+            m_tempHistory.clear();
         m_data = toJson(s).toVariantMap();
         // The API keeps no temperatures, so the window remembers the last
         // ten minutes itself.
@@ -28,6 +30,15 @@ Backend::Backend(const QString &configDirectory, QObject *parent)
 
 void Backend::refresh() {
     m_poller.fetch();
+    emit loadingChanged();
+}
+
+void Backend::selectNode(const QString &name) {
+    if (name == m_poller.selectedNode() || (name == m_poller.snapshot().homeNode && m_poller.selectedNode().isEmpty()))
+        return;
+    // The temperature history belongs to the node it was read from.
+    m_tempHistory.clear();
+    m_poller.selectNode(name);
     emit loadingChanged();
 }
 
