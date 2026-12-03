@@ -114,12 +114,21 @@ void Poller::requestNodeData() {
     m_building.homeNode = m_node;
     const bool picked = m_shown != m_node;
     const bool needRrd = m_rrdNode != m_shown || QDateTime::currentSecsSinceEpoch() - m_rrdAt > 55;
-    // The other nodes' CPU model and version hardly change: once a minute.
-    // After a switch the node that was shown so far joins them at once.
-    QStringList remotes = needRrd ? m_remoteNodes : QStringList();
-    remotes.removeAll(m_shown);
-    if (needRrd && picked && !remotes.contains(m_node))
-        remotes << m_node;
+    // The other nodes' CPU model and version hardly change: once a minute,
+    // a few nodes per round, in turn, so a large cluster never queues more
+    // than kMaxDetailRequests at once. After a switch the node that was
+    // shown so far goes first.
+    QStringList remotes;
+    if (needRrd) {
+        QStringList candidates = m_remoteNodes;
+        candidates.removeAll(m_shown);
+        if (picked && !m_nodeDetails.contains(m_node) && !candidates.contains(m_node))
+            remotes << m_node;
+        candidates.removeAll(m_node);
+        for (int i = 0; i < candidates.size() && remotes.size() < kMaxDetailRequests; ++i)
+            remotes << candidates[(m_detailCursor + i) % candidates.size()];
+        m_detailCursor = candidates.isEmpty() ? 0 : (m_detailCursor + kMaxDetailRequests) % int(candidates.size());
+    }
     // The API chain counts as one; its parts share a counter of their own.
     auto parts = std::make_shared<int>(3 + (needRrd ? 1 : 0) + int(remotes.size()));
     auto cluster = std::make_shared<QJsonArray>();
@@ -377,6 +386,17 @@ void Poller::done() {
         QJsonObject d = m_nodeDetails.value(m_building.node).toObject();
         d.insert("hardware", m_building.hardware);
         m_nodeDetails.insert(m_building.node, d);
+    }
+    // Only the nodes listed now are remembered, at most Parse::kMaxNodes.
+    if (!m_building.nodes.isEmpty()) {
+        m_nodeIps.clear();
+        QJsonObject kept;
+        for (const auto &n : m_building.nodes) {
+            const QString name = n.toObject().value("name").toString();
+            if (m_nodeDetails.contains(name))
+                kept.insert(name, m_nodeDetails.value(name));
+        }
+        m_nodeDetails = kept;
     }
     for (int i = 0; i < m_building.nodes.size(); ++i) {
         QJsonObject n = m_building.nodes[i].toObject();

@@ -50,10 +50,14 @@ struct Snapshot {
     // still lists itself as the one node.
     QString clusterName;
     bool quorate = true;
+    int nodesTotal = 0;   // members the server listed; nodes holds at most Parse::kMaxNodes
     QJsonArray nodes;     // name, local (at the address), shown, online, ip, cpuPercent, mem…, guests, cpuModel, hardware
 };
 
 namespace Parse {
+// The most cluster members ProxView lists. Proxmox clusters stay far below
+// it; a server that claims more only gets this many shown and polled.
+constexpr int kMaxNodes = 64;
 // GET /nodes/{node}/status
 void nodeStatus(Snapshot &s, const QJsonObject &data);
 // GET /cluster/resources: guests and storage of this node

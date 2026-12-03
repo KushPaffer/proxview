@@ -83,7 +83,9 @@ block once more.
 
 Answers are size-limited: ProxView refuses Proxmox replies over 16 MiB and
 stats script output over 4 MiB instead of holding them in memory, and the
-bar widget reads at most 4 MiB from `proxview status --json`.
+bar widget reads at most 4 MiB from `proxview status --json`. A cluster is
+listed with at most 64 nodes (the one at your address always among them),
+and other nodes' details are asked at most four per poll, in turn.
 
 ## Remove
 

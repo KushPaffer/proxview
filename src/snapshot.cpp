@@ -342,6 +342,19 @@ void Parse::cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &res
                 {"local", it.key() == (s.homeNode.isEmpty() ? s.node : s.homeNode)},
             });
 
+    // The node at the address and the one shown first, then by name; past
+    // kMaxNodes the rest is only counted.
+    std::sort(members.begin(), members.end(), [&s](const QJsonObject &a, const QJsonObject &b) {
+        const auto rank = [&s](const QJsonObject &o) {
+            return o.value("local").toBool() || o.value("name").toString() == s.node ? 0 : 1;
+        };
+        if (rank(a) != rank(b))
+            return rank(a) < rank(b);
+        return a.value("name").toString() < b.value("name").toString();
+    });
+    s.nodesTotal = int(members.size());
+    if (members.size() > kMaxNodes)
+        members.resize(kMaxNodes);
     std::sort(members.begin(), members.end(), [](const QJsonObject &a, const QJsonObject &b) {
         return a.value("name").toString() < b.value("name").toString();
     });
@@ -808,6 +821,7 @@ QJsonObject toJson(const Snapshot &s) {
         {"cluster", s.clusterName.isEmpty() ? QJsonValue() : QJsonValue(QJsonObject{
                                                   {"name", s.clusterName}, {"quorate", s.quorate}})},
         {"nodes", s.nodes},
+        {"nodesTotal", std::max(s.nodesTotal, int(s.nodes.size()))},
         {"health", QJsonObject{{"level", health.level}, {"reasons", health.reasons}}},
     };
 }

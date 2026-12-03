@@ -1,8 +1,9 @@
 pkgname=proxview
-pkgver=0.4.0
+pkgver=0.4.1
 pkgrel=1
 pkgdesc="A Proxmox server's load, temperatures, VMs, containers, and services at a glance"
 arch=('x86_64' 'aarch64')
+options=('!debug')
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'openssh')
 makedepends=('gcc' 'make')

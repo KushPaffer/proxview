@@ -253,6 +253,25 @@ private slots:
         QCOMPARE(evaluate(s).level, QString("critical"));
     }
 
+    // A server that claims a huge cluster gets only kMaxNodes listed, the
+    // node at the address among them.
+    void capsTheMemberList() {
+        Snapshot s = online();
+        QJsonArray status;
+        for (int i = 0; i < 5000; ++i)
+            status.append(QJsonObject{{"type", "node"}, {"name", QString("n%1").arg(i, 4, 10, QChar('0'))},
+                                      {"local", 0}, {"online", 1}, {"ip", "10.0.0.1"}});
+        status.append(QJsonObject{{"type", "node"}, {"name", "zz-home"}, {"local", 1}, {"online", 1}});
+        Parse::cluster(s, status, {}, {});
+        QCOMPARE(s.nodes.size(), Parse::kMaxNodes);
+        QCOMPARE(s.nodesTotal, 5001);
+        QCOMPARE(toJson(s).value("nodesTotal").toInt(), 5001);
+        bool home = false;
+        for (const auto &n : s.nodes)
+            home = home || n.toObject().value("name").toString() == "zz-home";
+        QVERIFY(home);
+    }
+
     // A picked node is shown with its own fresh numbers; the node at the
     // address stays marked as such and keeps the model it reported earlier.
     void showsAPickedNode() {

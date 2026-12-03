@@ -238,5 +238,6 @@
   "shown": "angezeigt",
   "The server's answer was larger than %1 MiB.": "Die Antwort des Servers war größer als %1 MiB.",
   "The stats script printed more than %1 MiB; ProxView stopped reading it.": "Das Stats-Skript hat mehr als %1 MiB ausgegeben; ProxView hat das Lesen abgebrochen.",
-  "this node · shown": "dieser Node · angezeigt"
+  "this node · shown": "dieser Node · angezeigt",
+  "%1 of %2 listed": "%1 von %2 aufgeführt"
 }

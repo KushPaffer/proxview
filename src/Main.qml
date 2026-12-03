@@ -429,6 +429,9 @@ ApplicationWindow {
                             let t = qsTr("%1 of %n node(s) online", "", nodes.length).arg(num(up, 0))
                             if (d.cluster)
                                 t += " · " + (d.cluster.quorate ? qsTr("quorate") : qsTr("no quorum"))
+                            // ProxView lists and polls at most 64 members.
+                            if ((d.nodesTotal || 0) > nodes.length)
+                                t += " · " + qsTr("%1 of %2 listed").arg(num(nodes.length, 0)).arg(num(d.nodesTotal, 0))
                             return t
                         }
                         color: d.cluster && !d.cluster.quorate ? win.danger : "#6f6f78"
