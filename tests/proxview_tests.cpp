@@ -272,6 +272,27 @@ private slots:
         QVERIFY(home);
     }
 
+    // Members the server marks local get one reserved place, not one each.
+    void reservesOnlyTwoPlaces() {
+        Snapshot s = online();
+        s.node = "shown";
+        QJsonArray status;
+        for (int i = 0; i < 5000; ++i)
+            status.append(QJsonObject{{"type", "node"}, {"name", QString("l%1").arg(i)}, {"local", 1}, {"online", 1}});
+        status.append(QJsonObject{{"type", "node"}, {"name", "shown"}, {"local", 0}, {"online", 1}});
+        Parse::cluster(s, status, {}, {});
+        QCOMPARE(s.nodes.size(), Parse::kMaxNodes);
+        QCOMPARE(s.nodesTotal, 5001);
+        int local = 0;
+        bool shown = false;
+        for (const auto &n : s.nodes) {
+            local += n.toObject().value("local").toBool();
+            shown = shown || n.toObject().value("shown").toBool();
+        }
+        QCOMPARE(local, 1);
+        QVERIFY(shown);
+    }
+
     // Guests, storages, history, and the stats script's lines are capped
     // while reading, the same way.
     void capsEveryServerList() {

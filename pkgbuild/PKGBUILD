@@ -1,5 +1,5 @@
 pkgname=proxview
-pkgver=0.4.2
+pkgver=0.4.3
 pkgrel=1
 pkgdesc="A Proxmox server's load, temperatures, VMs, containers, and services at a glance"
 arch=('x86_64' 'aarch64')

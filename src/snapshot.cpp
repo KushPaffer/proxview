@@ -310,19 +310,28 @@ void Parse::cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &res
 
     // Members are counted as they come and kept only up to kMaxNodes, so a
     // server that claims a huge cluster never makes ProxView hold or sort
-    // more than that. The node at the address and the one shown always
-    // keep a place: the others get at most kMaxNodes - 2.
+    // more than that. Two places are reserved, each for one entry at most:
+    // the first member the server marks local, and the node shown (picked
+    // by name, so no server data decides it). Everything else, including
+    // further members marked local, shares the other kMaxNodes - 2.
     const QString home = s.homeNode.isEmpty() ? s.node : s.homeNode;
     QList<QJsonObject> members;
     QSet<QString> kept;
     int others = 0;
-    auto offer = [&](const QJsonObject &member) {
+    bool localTaken = false, shownTaken = false;
+    auto offer = [&](QJsonObject member) {
         const QString name = member.value("name").toString();
         ++s.nodesTotal;
-        if (kept.contains(name))
+        if (members.size() >= kMaxNodes || kept.contains(name))
             return;
-        const bool priority = member.value("local").toBool() || name == s.node;
-        if (!priority) {
+        if (name == s.node && !shownTaken) {
+            shownTaken = true;
+            if (member.value("local").toBool())
+                localTaken = true;
+        } else if (member.value("local").toBool() && !localTaken) {
+            localTaken = true;
+        } else {
+            member.insert("local", false);
             if (others >= kMaxNodes - 2)
                 return;
             ++others;
