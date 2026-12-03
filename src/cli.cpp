@@ -64,8 +64,15 @@ QString duration(qint64 seconds) {
 int status(bool json) {
     const Snapshot s = fetchOnce();
     QTextStream out(stdout);
-    const QJsonObject o = toJson(s);
+    QJsonObject o = toJson(s);
+    const bool fahrenheit = Config::load(Config::defaultDirectory()).fahrenheit;
+    const auto degrees = [fahrenheit](double celsius) {
+        return fahrenheit ? Config::toFahrenheit(celsius) : celsius;
+    };
+    const QString unit = fahrenheit ? " °F" : " °C";
     if (json) {
+        // Numbers stay °C for scripts; this says what the text view would show.
+        o["temperatureUnit"] = fahrenheit ? "F" : "C";
         out << QJsonDocument(o).toJson(QJsonDocument::Compact) << "\n";
         out.flush();
         if (!s.online)
@@ -95,7 +102,7 @@ int status(bool json) {
         << s.load[0] << " " << s.load[1] << " " << s.load[2] << "\n"
         << "Memory    " << gib(s.memUsed) << " of " << gib(s.memTotal) << "\n";
     if (s.cpuTemp >= 0)
-        out << "CPU temp  " << QString::number(s.cpuTemp, 'f', 1) << " °C (" << s.cpuTempSensor << ")\n";
+        out << "CPU temp  " << QString::number(degrees(s.cpuTemp), 'f', 1) << unit << " (" << s.cpuTempSensor << ")\n";
     for (const auto &g : s.gpus) {
         const QJsonObject gpu = g.toObject();
         out << "GPU       " << gpu["name"].toString(gpu["driver"].toString());
@@ -104,7 +111,7 @@ int status(bool json) {
         if (gpu["busy"].toDouble() >= 0)
             out << "  " << gpu["busy"].toDouble() << " % busy";
         if (gpu["temp"].toDouble() >= 0)
-            out << "  " << gpu["temp"].toDouble() << " °C";
+            out << "  " << degrees(gpu["temp"].toDouble()) << unit;
         out << "\n";
     }
     out << "Guests    " << o["vmsRunning"].toInt() << "/" << o["vms"].toInt() << " VMs, "

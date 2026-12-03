@@ -14,6 +14,9 @@ struct Config {
     bool sshEnabled = false;
     QString sshUser = "proxview";
     int sshPort = 22;
+    bool fahrenheit = false;  // display only; the server and the JSON stay in °C
+
+    static double toFahrenheit(double celsius) { return celsius * 9 / 5 + 32; }
 
     bool isComplete() const {
         return !host.isEmpty() && !tokenId.isEmpty() && !tokenSecret.isEmpty() && !fingerprint.isEmpty();

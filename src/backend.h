@@ -21,6 +21,7 @@ class Backend : public QObject {
     Q_PROPERTY(bool hasSecret READ hasSecret NOTIFY configChanged)
     Q_PROPERTY(QString fingerprint READ fingerprint NOTIFY configChanged)
     Q_PROPERTY(bool sshEnabled READ sshEnabled NOTIFY configChanged)
+    Q_PROPERTY(bool fahrenheit READ fahrenheit NOTIFY fahrenheitChanged)
     Q_PROPERTY(QString publicKey READ publicKey NOTIFY keyChanged)
     Q_PROPERTY(QString serverScript READ serverScript NOTIFY keyChanged)
     Q_PROPERTY(QString probedFingerprint READ probedFingerprint NOTIFY probeChanged)
@@ -40,6 +41,7 @@ public:
     bool hasSecret() const { return !m_poller.config().tokenSecret.isEmpty(); }
     QString fingerprint() const { return m_poller.config().fingerprint; }
     bool sshEnabled() const { return m_poller.config().sshEnabled; }
+    bool fahrenheit() const { return m_poller.config().fahrenheit; }
     QString publicKey() const { return m_publicKey; }
     QString serverScript() const;
     QString probedFingerprint() const { return m_probed; }
@@ -56,6 +58,10 @@ public:
     // error message, or an empty string.
     Q_INVOKABLE QString save(const QString &host, int port, const QString &tokenId, const QString &secret,
                              const QString &fingerprint, bool sshEnabled);
+    // Switches the temperature display; applies at once and touches nothing
+    // else (not the saved connection, not unsaved edits in the settings), so
+    // it needs no certificate check. Returns an error or "".
+    Q_INVOKABLE QString setFahrenheit(bool on);
     // Creates the SSH key if needed, so the setup block can be shown.
     Q_INVOKABLE QString prepareKey();
     // Forgets the server's SSH host key, e.g. after reinstalling Proxmox.
@@ -66,6 +72,7 @@ signals:
     void updated();
     void loadingChanged();
     void configChanged();
+    void fahrenheitChanged();
     void keyChanged();
     void probeChanged();
 

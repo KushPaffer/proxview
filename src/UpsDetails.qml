@@ -50,6 +50,8 @@ Rectangle {
         if (words[String(raw).toLowerCase()] !== undefined)
             return words[String(raw).toLowerCase()]
         const n = Number(raw)
+        if (unit === "°C" && !isNaN(n))
+            return win.temp(n, 1)
         if (unit !== "" && !isNaN(n))
             return win.num(n, n % 1 === 0 ? 0 : 1) + " " + unit
         return raw
@@ -82,7 +84,7 @@ Rectangle {
         const rest = Object.keys(vars).filter(k => !used[k] && !hidden.includes(k) && !k.startsWith("driver.")
                                                    && !k.startsWith("ups.timer.") && !k.startsWith("outlet.")).sort()
         if (rest.length > 0)
-            result.push({ group: qsTr("More"), rows: rest.map(k => ({ label: k, value: vars[k] })) })
+            result.push({ group: qsTr("More"), rows: rest.map(k => ({ label: k, value: /\.temperature(\.(high|low|maximum|minimum)(\.(warning|critical))?)?$/.test(k) ? format(k, vars[k], "°C") : vars[k] })) })
         return result
     }
 

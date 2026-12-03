@@ -28,6 +28,7 @@ Config Config::load(const QString &directory) {
     config.sshEnabled = o.value("sshEnabled").toBool(false);
     config.sshUser = o.value("sshUser").toString("proxview");
     config.sshPort = o.value("sshPort").toInt(22);
+    config.fahrenheit = o.value("fahrenheit").toBool(false);
     return config;
 }
 
@@ -43,6 +44,7 @@ bool Config::save(const QString &directory, QString *error) const {
     const QJsonObject o{
         {"host", host}, {"port", port}, {"tokenId", tokenId}, {"tokenSecret", tokenSecret},
         {"fingerprint", fingerprint}, {"sshEnabled", sshEnabled}, {"sshUser", sshUser}, {"sshPort", sshPort},
+        {"fahrenheit", fahrenheit},
     };
     QSaveFile file(directory + "/config.json");
     if (!file.open(QIODevice::WriteOnly) || file.write(QJsonDocument(o).toJson()) < 0 || !file.commit()) {

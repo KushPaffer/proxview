@@ -3,6 +3,7 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "backend.h"
 #include "config.h"
 #include "poller.h"
 #include "snapshot.h"
@@ -196,6 +197,57 @@ private slots:
         QVERIFY(loaded.isComplete());
         QCOMPARE(loaded.fingerprint, QString("AB:CD"));
         QCOMPARE(loaded.port, 8006);
+    }
+
+    void keepsTheTemperatureUnitInConfig() {
+        QTemporaryDir dir;
+        QVERIFY(!Config::load(dir.path()).fahrenheit);
+        Config c;
+        c.fahrenheit = true;
+        QString error;
+        QVERIFY(c.save(dir.path() + "/proxview", &error));
+        QVERIFY(Config::load(dir.path() + "/proxview").fahrenheit);
+    }
+
+    // The unit switch must not write back a connection cached in the window,
+    // nor reset unsaved edits in the settings (configChanged would).
+    void switchesTheTemperatureUnitAlone() {
+        QTemporaryDir dir;
+        Backend backend(dir.path());
+        Config newer;
+        newer.host = "pve.example";
+        newer.tokenId = "root@pam!proxview";
+        QString error;
+        QVERIFY(newer.save(dir.path(), &error));
+        QSignalSpy config(&backend, &Backend::configChanged);
+        QSignalSpy unit(&backend, &Backend::fahrenheitChanged);
+        QCOMPARE(backend.setFahrenheit(true), QString());
+        QVERIFY(backend.fahrenheit());
+        QCOMPARE(unit.count(), 1);
+        QCOMPARE(config.count(), 0);
+        const Config loaded = Config::load(dir.path());
+        QVERIFY(loaded.fahrenheit);
+        QCOMPARE(loaded.host, QString("pve.example"));
+        QCOMPARE(loaded.tokenId, QString("root@pam!proxview"));
+    }
+
+    void keepsAnUnreadableConfigWhenSwitchingTheUnit() {
+        QTemporaryDir dir;
+        Backend backend(dir.path());
+        QFile file(dir.path() + "/config.json");
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("{\"host\": \"pve.example\",");  // cut off mid-write
+        file.close();
+        QVERIFY(!backend.setFahrenheit(true).isEmpty());
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QCOMPARE(file.readAll(), QByteArray("{\"host\": \"pve.example\","));
+    }
+
+    void convertsToFahrenheit() {
+        QCOMPARE(Config::toFahrenheit(0), 32.0);
+        QCOMPARE(Config::toFahrenheit(100), 212.0);
+        QCOMPARE(Config::toFahrenheit(-40), -40.0);
+        QCOMPARE(Config::toFahrenheit(70), 158.0);
     }
 
     void formatsFingerprints() {

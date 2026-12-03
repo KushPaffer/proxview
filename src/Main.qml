@@ -53,6 +53,10 @@ ApplicationWindow {
     function num(value, decimals) {
         return (translator.language, Number(value).toLocaleString(Qt.locale(), 'f', decimals))
     }
+    // Values stay °C everywhere else; only the display converts.
+    function temp(celsius, decimals) {
+        return num(backend.fahrenheit ? celsius * 9 / 5 + 32 : celsius, decimals) + (backend.fahrenheit ? " °F" : " °C")
+    }
     function bytes(b) {
         const units = ["B", "KiB", "MiB", "GiB", "TiB"]
         let i = 0
@@ -112,8 +116,8 @@ ApplicationWindow {
         switch (r.code) {
         case "cpu": return qsTr("CPU at %1 %").arg(num(r.value, 0))
         case "memory": return qsTr("Memory at %1 %").arg(num(r.value, 0))
-        case "temperature": return qsTr("CPU at %1 °C").arg(num(r.value, 0))
-        case "gpuTemperature": return qsTr("Graphics at %1 °C").arg(num(r.value, 0))
+        case "temperature": return qsTr("CPU at %1").arg(temp(r.value, 0))
+        case "gpuTemperature": return qsTr("Graphics at %1").arg(temp(r.value, 0))
         case "storage": return qsTr("%1 is %2 % full").arg(r.name).arg(num(r.value, 0))
         case "services": return qsTr("%n service(s) failed", "", r.value)
         case "agent": return qsTr("Sensors unavailable over SSH")
@@ -326,7 +330,7 @@ ApplicationWindow {
                 StatTile {
                     Layout.fillWidth: true; Layout.preferredHeight: 124; Layout.preferredWidth: 1
                     label: qsTr("CPU")
-                    value: num(d.cpuPercent, 0) + " %" + (d.cpuTemp >= 0 ? "  /  " + num(d.cpuTemp, 0) + " °C" : "")
+                    value: num(d.cpuPercent, 0) + " %" + (d.cpuTemp >= 0 ? "  /  " + temp(d.cpuTemp, 0) : "")
                     detail: qsTr("%n thread(s)", "", d.cpus || 0) + " · " + d.cpuModel
                     history: d.history ? d.history.cpu : []
                     state_: win.levelOf(["cpu", "temperature"])
@@ -349,7 +353,7 @@ ApplicationWindow {
                         if (gpu.card === undefined)
                             return d.agentConfigured ? (d.agentOk ? qsTr("No graphics found") : (d.agentError || "")) : qsTr("Needs the SSH key")
                         const parts = []
-                        if (gpu.temp >= 0) parts.push(num(gpu.temp, 0) + " °C")
+                        if (gpu.temp >= 0) parts.push(temp(gpu.temp, 0))
                         if (gpu.vramTotal > 0) parts.push(qsTr("VRAM %1 / %2").arg(win.bytes(gpu.vramUsed)).arg(win.bytes(gpu.vramTotal)))
                         if (gpu.busy < 0 && gpu.freqMax > 0) parts.push(qsTr("max %1 MHz").arg(num(gpu.freqMax, 0)))
                         parts.push(gpu.name || gpu.driver)

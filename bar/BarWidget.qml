@@ -37,6 +37,10 @@ Panel {
   Commons.Translations { id: strings; directory: Qt.resolvedUrl("i18n") }
 
   function num(v, d) { return Commons.I18n.formatNumber(v, d) }
+  function temp(c, d) {
+    const f = root.info && root.info.temperatureUnit === "F"
+    return root.num(f ? c * 9 / 5 + 32 : c, d) + (f ? " °F" : " °C")
+  }
   function gib(b) { return root.num(b / 1073741824, 1) }
   function pct(part, whole) { return whole > 0 ? part / whole * 100 : 0 }
   function duration(seconds) {
@@ -53,8 +57,8 @@ Panel {
     switch (r.code) {
     case "cpu": return strings.t("reason.cpu").arg(root.num(r.value, 0))
     case "memory": return strings.t("reason.memory").arg(root.num(r.value, 0))
-    case "temperature": return strings.t("reason.temperature").arg(root.num(r.value, 0))
-    case "gpuTemperature": return strings.t("reason.gpuTemperature").arg(root.num(r.value, 0))
+    case "temperature": return strings.t("reason.temperature").arg(root.temp(r.value, 0))
+    case "gpuTemperature": return strings.t("reason.gpuTemperature").arg(root.temp(r.value, 0))
     case "storage": return strings.t("reason.storage").arg(r.name).arg(root.num(r.value, 0))
     case "services": return strings.tn("reason.services", r.value).arg(root.num(r.value, 0))
     case "node": return strings.t("reason.node").arg(r.name)
@@ -262,7 +266,7 @@ Panel {
             Meter {
               label: strings.t("cpuLabel")
               value: root.online ? root.num(root.info.cpuPercent, 0) + " %"
-                                   + (root.info.cpuTemp >= 0 ? " · " + root.num(root.info.cpuTemp, 0) + " °C" : "") : ""
+                                   + (root.info.cpuTemp >= 0 ? " · " + root.temp(root.info.cpuTemp, 0) : "") : ""
               level: root.online ? root.info.cpuPercent / 100 : 0
             }
             Meter {
