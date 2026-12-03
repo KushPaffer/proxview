@@ -263,13 +263,43 @@ private slots:
                                       {"local", 0}, {"online", 1}, {"ip", "10.0.0.1"}});
         status.append(QJsonObject{{"type", "node"}, {"name", "zz-home"}, {"local", 1}, {"online", 1}});
         Parse::cluster(s, status, {}, {});
-        QCOMPARE(s.nodes.size(), Parse::kMaxNodes);
+        QVERIFY(s.nodes.size() <= Parse::kMaxNodes && s.nodes.size() >= Parse::kMaxNodes - 2);
         QCOMPARE(s.nodesTotal, 5001);
         QCOMPARE(toJson(s).value("nodesTotal").toInt(), 5001);
         bool home = false;
         for (const auto &n : s.nodes)
             home = home || n.toObject().value("name").toString() == "zz-home";
         QVERIFY(home);
+    }
+
+    // Guests, storages, history, and the stats script's lines are capped
+    // while reading, the same way.
+    void capsEveryServerList() {
+        Snapshot s = online();
+        QJsonArray resources;
+        for (int i = 0; i < 5000; ++i)
+            resources.append(QJsonObject{{"type", "qemu"}, {"node", "pve"}, {"vmid", 100 + i}, {"status", "running"}});
+        for (int i = 0; i < 1000; ++i)
+            resources.append(QJsonObject{{"type", "storage"}, {"node", "pve"}, {"storage", QString("s%1").arg(i)}, {"maxdisk", 10}});
+        Parse::resources(s, resources);
+        QCOMPARE(s.guests.size(), Parse::kMaxGuests);
+        QCOMPARE(s.guestsTotal, 5000);
+        QVERIFY(s.storages.size() <= Parse::kMaxStorages);
+
+        QJsonArray rrd;
+        for (int i = 0; i < 10000; ++i)
+            rrd.append(QJsonObject{{"cpu", 0.5}, {"memused", 1}, {"memtotal", 2}});
+        Parse::rrd(s, rrd);
+        QCOMPARE(s.history.value("cpu").toArray().size(), Parse::kMaxRrdPoints);
+
+        QByteArray out = "host\tpve\n";
+        for (int i = 0; i < 100000; ++i)
+            out += "svc\trunning\tunit" + QByteArray::number(i) + ".service\tx\n";
+        out += "temp\tk10temp\tTctl\t50000\n";  // past the line limit: not read
+        Parse::agent(s, out);
+        QVERIFY(s.services.size() <= Parse::kMaxServices);
+        QCOMPARE(s.cpuTemp, -1.0);
+        QCOMPARE(s.hostname, QString("pve"));
     }
 
     // A picked node is shown with its own fresh numbers; the node at the

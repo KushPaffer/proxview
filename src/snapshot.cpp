@@ -212,8 +212,11 @@ void Parse::nodeStatus(Snapshot &s, const QJsonObject &d) {
 }
 
 void Parse::resources(Snapshot &s, const QJsonArray &data) {
+    // Guests and storages are counted as they come and kept only up to
+    // their limits, so a huge list is never held or sorted whole.
     QList<QJsonObject> guests;
     QJsonArray storages;
+    s.guestsTotal = 0;
     for (const auto &value : data) {
         const QJsonObject r = value.toObject();
         if (!s.node.isEmpty() && !r.value("node").toString().isEmpty() && r.value("node").toString() != s.node)
@@ -222,10 +225,12 @@ void Parse::resources(Snapshot &s, const QJsonArray &data) {
         if (type == "qemu" || type == "lxc") {
             if (r.value("template").toInt() == 1)
                 continue;
+            if (++s.guestsTotal > kMaxGuests)
+                continue;
             const int vmid = r.value("vmid").toInt();
             guests.append(QJsonObject{
                 {"vmid", vmid},
-                {"name", r.value("name").toString(QString::number(vmid))},
+                {"name", r.value("name").toString(QString::number(vmid)).left(256)},
                 {"type", type},
                 {"status", r.value("status").toString()},
                 {"cpu", round1(number(r.value("cpu"), 0) * 100)},
@@ -235,12 +240,14 @@ void Parse::resources(Snapshot &s, const QJsonArray &data) {
                 {"disk", double(bytes(r.value("disk")))},
                 {"maxdisk", double(bytes(r.value("maxdisk")))},
                 {"uptime", number(r.value("uptime"), 0)},
-                {"tags", r.value("tags").toString()},
+                {"tags", r.value("tags").toString().left(512)},
             });
         } else if (type == "storage") {
+            if (storages.size() >= kMaxStorages)
+                continue;
             const qint64 total = bytes(r.value("maxdisk"));
             storages.append(QJsonObject{
-                {"name", r.value("storage").toString()},
+                {"name", r.value("storage").toString().left(256)},
                 {"type", r.value("plugintype").toString()},
                 {"used", double(bytes(r.value("disk")))},
                 {"total", double(total)},
@@ -264,8 +271,9 @@ void Parse::resources(Snapshot &s, const QJsonArray &data) {
 
 void Parse::rrd(Snapshot &s, const QJsonArray &data) {
     QJsonArray cpu, memory, netIn, netOut;
-    for (const auto &value : data) {
-        const QJsonObject p = value.toObject();
+    // An hour is about 70 points; only the newest kMaxRrdPoints are read.
+    for (qsizetype i = std::max<qsizetype>(0, data.size() - kMaxRrdPoints); i < data.size(); ++i) {
+        const QJsonObject p = data[i].toObject();
         // Minutes without data (the server was off) come without values.
         const double c = number(p.value("cpu")), used = number(p.value("memused")),
                      total = number(p.value("memtotal")), in = number(p.value("netin")), out = number(p.value("netout"));
@@ -298,13 +306,70 @@ QJsonObject Parse::nodeDetails(const QJsonObject &d) {
 void Parse::cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &resources, const QJsonObject &details) {
     s.clusterName.clear();
     s.quorate = true;
+    s.nodesTotal = 0;
 
-    // What /cluster/resources says about each node, and its guests.
+    // Members are counted as they come and kept only up to kMaxNodes, so a
+    // server that claims a huge cluster never makes ProxView hold or sort
+    // more than that. The node at the address and the one shown always
+    // keep a place: the others get at most kMaxNodes - 2.
+    const QString home = s.homeNode.isEmpty() ? s.node : s.homeNode;
+    QList<QJsonObject> members;
+    QSet<QString> kept;
+    int others = 0;
+    auto offer = [&](const QJsonObject &member) {
+        const QString name = member.value("name").toString();
+        ++s.nodesTotal;
+        if (kept.contains(name))
+            return;
+        const bool priority = member.value("local").toBool() || name == s.node;
+        if (!priority) {
+            if (others >= kMaxNodes - 2)
+                return;
+            ++others;
+        }
+        kept.insert(name);
+        members.append(member);
+    };
+
+    // The member list: /cluster/status, or the resources when it is missing.
+    for (const auto &value : status) {
+        const QJsonObject o = value.toObject();
+        const QString type = o.value("type").toString();
+        if (type == "cluster") {
+            s.clusterName = o.value("name").toString().left(256);
+            s.quorate = o.value("quorate").toInt(1) == 1;
+        } else if (type == "node") {
+            offer(QJsonObject{
+                {"name", o.value("name").toString().left(256)},
+                {"ip", o.value("ip").toString().left(64)},
+                {"online", o.value("online").toInt() == 1},
+                {"local", o.value("local").toInt() == 1 || (!s.homeNode.isEmpty() && o.value("name").toString() == s.homeNode)},
+            });
+        }
+    }
+    if (members.isEmpty()) {
+        s.nodesTotal = 0;
+        for (const auto &value : resources) {
+            const QJsonObject r = value.toObject();
+            if (r.value("type").toString() != "node")
+                continue;
+            const QString name = r.value("node").toString().left(256);
+            offer(QJsonObject{
+                {"name", name}, {"ip", QString()},
+                {"online", r.value("status").toString() == "online"},
+                {"local", name == home},
+            });
+        }
+    }
+
+    // What /cluster/resources says about the kept nodes, and their guests.
     QHash<QString, QJsonObject> load;
     QHash<QString, QList<int>> guests;  // vms, vms running, containers, containers running
     for (const auto &value : resources) {
         const QJsonObject r = value.toObject();
         const QString type = r.value("type").toString(), node = r.value("node").toString();
+        if (!kept.contains(node))
+            continue;
         if (type == "node") {
             load.insert(node, r);
         } else if ((type == "qemu" || type == "lxc") && r.value("template").toInt() != 1) {
@@ -317,44 +382,6 @@ void Parse::cluster(Snapshot &s, const QJsonArray &status, const QJsonArray &res
         }
     }
 
-    // The member list: /cluster/status, or the resources when it is missing.
-    QList<QJsonObject> members;
-    for (const auto &value : status) {
-        const QJsonObject o = value.toObject();
-        const QString type = o.value("type").toString();
-        if (type == "cluster") {
-            s.clusterName = o.value("name").toString();
-            s.quorate = o.value("quorate").toInt(1) == 1;
-        } else if (type == "node") {
-            members.append(QJsonObject{
-                {"name", o.value("name").toString()},
-                {"ip", o.value("ip").toString()},
-                {"online", o.value("online").toInt() == 1},
-                {"local", o.value("local").toInt() == 1 || (!s.homeNode.isEmpty() && o.value("name").toString() == s.homeNode)},
-            });
-        }
-    }
-    if (members.isEmpty())
-        for (auto it = load.begin(); it != load.end(); ++it)
-            members.append(QJsonObject{
-                {"name", it.key()}, {"ip", QString()},
-                {"online", it.value().value("status").toString() == "online"},
-                {"local", it.key() == (s.homeNode.isEmpty() ? s.node : s.homeNode)},
-            });
-
-    // The node at the address and the one shown first, then by name; past
-    // kMaxNodes the rest is only counted.
-    std::sort(members.begin(), members.end(), [&s](const QJsonObject &a, const QJsonObject &b) {
-        const auto rank = [&s](const QJsonObject &o) {
-            return o.value("local").toBool() || o.value("name").toString() == s.node ? 0 : 1;
-        };
-        if (rank(a) != rank(b))
-            return rank(a) < rank(b);
-        return a.value("name").toString() < b.value("name").toString();
-    });
-    s.nodesTotal = int(members.size());
-    if (members.size() > kMaxNodes)
-        members.resize(kMaxNodes);
     std::sort(members.begin(), members.end(), [](const QJsonObject &a, const QJsonObject &b) {
         return a.value("name").toString() < b.value("name").toString();
     });
@@ -512,15 +539,26 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
     QString deviceChip;
     QSet<QString> deviceLabels;
 
-    const auto lines = QString::fromUtf8(output).split('\n', Qt::SkipEmptyParts);
-    for (const QString &line : lines) {
-        const QStringList f = line.split('\t');
+    // The output is walked line by line, never split whole, and each kind
+    // of line is kept only up to its limit; the real script prints a few
+    // hundred lines.
+    int lineCount = 0, upsVars = 0;
+    for (qsizetype from = 0; from < output.size() && lineCount < kMaxAgentLines;) {
+        qsizetype to = output.indexOf('\n', from);
+        if (to < 0)
+            to = output.size();
+        const QByteArray raw = output.mid(from, std::min<qsizetype>(to - from, kMaxAgentLineBytes));
+        from = to + 1;
+        if (raw.isEmpty())
+            continue;
+        ++lineCount;
+        const QStringList f = QString::fromUtf8(raw).split('\t');
         const QString kind = f.value(0);
         if (kind == "host" && f.size() >= 2) {
             s.hostname = f[1].trimmed();
-        } else if (kind == "dmi" && f.size() >= 2) {
+        } else if (kind == "dmi" && f.size() >= 2 && dmi.size() < 16) {
             dmi.insert(f[1], f.mid(2).join('\t'));
-        } else if (kind == "temp" && f.size() >= 4) {
+        } else if (kind == "temp" && f.size() >= 4 && temps.size() < kMaxSensors) {
             if (f[1] != deviceChip || deviceLabels.contains(f[2])) {
                 ++device;
                 deviceChip = f[1];
@@ -532,25 +570,25 @@ void Parse::agent(Snapshot &s, const QByteArray &output) {
             // -273, or 255 °C; nothing in a running server is at 0 °C.
             if (c > 0.5 && c < 150)
                 temps.append(QJsonObject{{"chip", f[1]}, {"label", f[2]}, {"celsius", round1(c)}, {"device", device}});
-        } else if (kind == "fan" && f.size() >= 4) {
+        } else if (kind == "fan" && f.size() >= 4 && fans.size() < kMaxSensors) {
             const int rpm = f[3].toInt();
             fans.append(QJsonObject{{"chip", f[1]}, {"label", f[2]}, {"rpm", rpm}});
-        } else if (kind == "gpu" && f.size() >= 4) {
+        } else if (kind == "gpu" && f.size() >= 4 && (cards.contains(f[1]) || cards.size() < kMaxGpus) && cards.value(f[1]).size() < 16) {
             QJsonObject &card = cards[f[1]];
             card.insert("card", f[1]);
             card.insert(f[2], f.mid(3).join('\t').trimmed());
-        } else if (kind == "nvidia" && f.size() >= 7) {
+        } else if (kind == "nvidia" && f.size() >= 7 && nvidia.size() < kMaxGpus) {
             const auto value = [&](int i) { bool ok; double d = f[i].trimmed().toDouble(&ok); return ok ? d : -1; };
             nvidia.append(QJsonObject{
                 {"card", "nvidia" + f[1].trimmed()}, {"name", f[2].trimmed()}, {"driver", "nvidia"},
                 {"busy", value(3)}, {"vramUsed", value(4) * 1048576}, {"vramTotal", value(5) * 1048576},
                 {"temp", value(6)}, {"freq", -1}, {"freqMax", -1}, {"passthrough", false},
             });
-        } else if (kind == "ups" && f.size() >= 4) {
+        } else if (kind == "ups" && f.size() >= 4 && (nutUps.contains(f[1]) || nutUps.size() < kMaxUpses) && upsVars++ < kMaxUpsVars) {
             nutUps[f[1]].insert(f[2].trimmed(), f.mid(3).join('\t').trimmed());
-        } else if (kind == "apc" && f.size() >= 3) {
+        } else if (kind == "apc" && f.size() >= 3 && apc.size() < kMaxUpsVars) {
             apc.insert(f[1].trimmed(), f.mid(2).join('\t').trimmed());
-        } else if (kind == "svc" && f.size() >= 3) {
+        } else if (kind == "svc" && f.size() >= 3 && failed.size() + running.size() < kMaxServices) {
             const QJsonObject svc{{"state", f[1]}, {"unit", f[2]}, {"description", f.value(3).trimmed()}};
             (f[1] == "failed" ? failed : running).append(svc);
         }
@@ -822,6 +860,7 @@ QJsonObject toJson(const Snapshot &s) {
                                                   {"name", s.clusterName}, {"quorate", s.quorate}})},
         {"nodes", s.nodes},
         {"nodesTotal", std::max(s.nodesTotal, int(s.nodes.size()))},
+        {"guestsTotal", std::max(s.guestsTotal, int(s.guests.size()))},
         {"health", QJsonObject{{"level", health.level}, {"reasons", health.reasons}}},
     };
 }

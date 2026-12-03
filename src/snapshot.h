@@ -28,6 +28,7 @@ struct Snapshot {
     qint64 uptime = 0;
     QString pveVersion, kernel;
     QJsonArray guests, storages;
+    int guestsTotal = 0;  // guests the node has; guests holds at most Parse::kMaxGuests
     QJsonObject history;  // cpu, memory (percent), netIn, netOut (bytes/s), one point a minute
     double netIn = -1, netOut = -1, iowait = -1;
 
@@ -58,6 +59,18 @@ namespace Parse {
 // The most cluster members ProxView lists. Proxmox clusters stay far below
 // it; a server that claims more only gets this many shown and polled.
 constexpr int kMaxNodes = 64;
+// Everything else the server lists is capped the same way, while reading:
+// far above what a real node has, far below what could hurt.
+constexpr int kMaxGuests = 2000;
+constexpr int kMaxStorages = 256;
+constexpr int kMaxRrdPoints = 1440;
+constexpr int kMaxAgentLines = 20000;
+constexpr int kMaxAgentLineBytes = 4096;
+constexpr int kMaxSensors = 512;
+constexpr int kMaxGpus = 16;
+constexpr int kMaxUpses = 16;
+constexpr int kMaxUpsVars = 2048;
+constexpr int kMaxServices = 4000;
 // GET /nodes/{node}/status
 void nodeStatus(Snapshot &s, const QJsonObject &data);
 // GET /cluster/resources: guests and storage of this node

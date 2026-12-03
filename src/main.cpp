@@ -24,7 +24,7 @@ int main(int argc, char *argv[]) {
 
     QGuiApplication app(argc, argv);
     app.setApplicationName("proxview");
-    app.setApplicationVersion("0.4.1");
+    app.setApplicationVersion("0.4.2");
 
     if (!gui)
         return runCli(args);

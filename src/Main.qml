@@ -496,6 +496,9 @@ ApplicationWindow {
                         Text {
                             text: qsTr("%1 of %2 running").arg(num((d.vmsRunning || 0) + (d.containersRunning || 0), 0))
                                       .arg(num((d.vms || 0) + (d.containers || 0), 0))
+                                  // ProxView lists at most 2000 guests.
+                                  + ((d.guestsTotal || 0) > (d.guests || []).length
+                                     ? " · " + qsTr("%1 of %2 listed").arg(num(d.guests.length, 0)).arg(num(d.guestsTotal, 0)) : "")
                             color: "#6f6f78"
                             font.pixelSize: 12
                         },
