@@ -47,7 +47,7 @@
   "CPU": "CPU",
   "CPU %1 %": "CPU %1 %",
   "CPU at %1 %": "CPU bei %1 %",
-  "CPU at %1 °C": "CPU bei %1 °C",
+  "CPU at %1": "CPU bei %1",
   "CPU temperature": "CPU-Temperatur",
   "Cancel": "Abbrechen",
   "Certificate fingerprint (SHA-256)": "Zertifikat-Fingerabdruck (SHA-256)",
@@ -80,7 +80,7 @@
   "Forget the server's SSH host key": "SSH-Hostkey des Servers vergessen",
   "Frequency": "Frequenz",
   "Graphics": "Grafik",
-  "Graphics at %1 °C": "Grafik bei %1 °C",
+  "Graphics at %1": "Grafik bei %1",
   "Hard disk": "Festplatte",
   "In a VM": "In einer VM",
   "In the Proxmox web UI: <b>Datacenter › Permissions › API Tokens › Add</b>, user <b>root@pam</b>, token ID <b>proxview</b>, keep <b>Privilege Separation</b> on. Then <b>Datacenter › Permissions › Add › API Token Permission</b>: path <b>/</b>, token <b>root@pam!proxview</b>, role <b>PVEAuditor</b>.": "Im Proxmox-Webinterface: <b>Datacenter › Permissions › API Tokens › Add</b>, User <b>root@pam</b>, Token ID <b>proxview</b>, <b>Privilege Separation</b> angehakt lassen. Danach <b>Datacenter › Permissions › Add › API Token Permission</b>: Path <b>/</b>, API Token <b>root@pam!proxview</b>, Role <b>PVEAuditor</b>.",
@@ -239,5 +239,7 @@
   "The server's answer was larger than %1 MiB.": "Die Antwort des Servers war größer als %1 MiB.",
   "The stats script printed more than %1 MiB; ProxView stopped reading it.": "Das Stats-Skript hat mehr als %1 MiB ausgegeben; ProxView hat das Lesen abgebrochen.",
   "this node · shown": "dieser Node · angezeigt",
-  "%1 of %2 listed": "%1 von %2 aufgeführt"
+  "%1 of %2 listed": "%1 von %2 aufgeführt",
+  "Display": "Anzeige",
+  "Show temperatures in °F": "Temperaturen in °F anzeigen"
 }

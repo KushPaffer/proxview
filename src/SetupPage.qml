@@ -207,6 +207,19 @@ Item {
                 }
             }
 
+            Step { text: qsTr("Display") }
+            Switch {
+                text: qsTr("Show temperatures in °F")
+                checked: backend.fahrenheit
+                Layout.leftMargin: -8
+                // Applies at once; it is not part of the connection and needs no Save.
+                onToggled: {
+                    page.error = backend.setFahrenheit(checked)
+                    if (page.error !== "")
+                        checked = Qt.binding(() => backend.fahrenheit)
+                }
+            }
+
             Text {
                 visible: page.error !== ""
                 text: page.error

@@ -56,7 +56,7 @@ ColumnLayout {
             Text {
                 // The average, colored by the hottest sensor so a single hot
                 // spot still shows.
-                text: (group.several ? "Ø " : "") + group.fmt.num(group.entry.celsius, 1) + " °C"
+                text: (group.several ? "Ø " : "") + group.fmt.temp(group.entry.celsius, 1)
                 color: group.tone(group.entry.max)
                 font.pixelSize: 13
             }
@@ -87,7 +87,7 @@ ColumnLayout {
                 elide: Text.ElideRight
             }
             Text {
-                text: group.fmt.num(modelData.celsius, 1) + " °C"
+                text: group.fmt.temp(modelData.celsius, 1)
                 color: group.tone(modelData.celsius)
                 font.pixelSize: 12
             }

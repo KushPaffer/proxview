@@ -103,6 +103,10 @@ Then delete the API token under *Datacenter › Permissions › API Tokens*.
 On the desktop: `sudo pacman -R proxview`, `rm -r ~/.config/proxview`, and
 `omarchy plugin remove kushpaffer.proxview` if you added the bar icon.
 
+Temperatures show in °C; switch to °F with the *Show temperatures in °F*
+switch under Settings. `proxview status --json` always reports °C and adds a
+`temperatureUnit` field (`"C"` or `"F"`) saying what the display uses.
+
 ## Shortcuts
 
 | Key | Action |

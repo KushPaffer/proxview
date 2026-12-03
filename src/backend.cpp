@@ -2,6 +2,7 @@
 
 #include <QClipboard>
 #include <QFile>
+#include <QJsonDocument>
 #include <QGuiApplication>
 
 Backend::Backend(const QString &configDirectory, QObject *parent)
@@ -93,6 +94,27 @@ QString Backend::save(const QString &host, int port, const QString &tokenId, con
     m_tempHistory.clear();
     emit configChanged();
     refresh();
+    return {};
+}
+
+QString Backend::setFahrenheit(bool on) {
+    // Only this field changes in the file, so a connection saved meanwhile
+    // (e.g. by proxview setup) isn't overwritten with the one cached here.
+    // A file that exists but doesn't parse would load as an empty config;
+    // saving that would wipe the token and fingerprint, so refuse instead.
+    QFile file(m_directory + "/config.json");
+    if (file.exists() && (!file.open(QIODevice::ReadOnly) || !QJsonDocument::fromJson(file.readAll()).isObject()))
+        return tr("Could not read %1").arg(file.fileName());
+    Config saved = Config::load(m_directory);
+    saved.fahrenheit = on;
+    QString error;
+    if (!saved.save(m_directory, &error))
+        return error;
+    Config c = m_poller.config();
+    c.fahrenheit = on;
+    m_poller.setConfig(c);
+    // Its own signal: configChanged would reset unsaved edits in the settings.
+    emit fahrenheitChanged();
     return {};
 }
 

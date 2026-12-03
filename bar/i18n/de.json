@@ -8,8 +8,8 @@
   "missing": "ProxView ist nicht installiert",
   "reason.cpu": "CPU bei %1 %",
   "reason.memory": "RAM bei %1 %",
-  "reason.temperature": "CPU bei %1 °C",
-  "reason.gpuTemperature": "GPU bei %1 °C",
+  "reason.temperature": "CPU bei %1",
+  "reason.gpuTemperature": "GPU bei %1",
   "reason.storage": "%1 ist zu %2 % voll",
   "reason.services": {
     "one": "%1 Dienst fehlgeschlagen",

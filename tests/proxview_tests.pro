@@ -5,6 +5,6 @@ TEMPLATE = app
 
 INCLUDEPATH += ../src
 
-HEADERS += ../src/config.h ../src/poller.h ../src/snapshot.h ../src/theme.h ../src/translator.h
-SOURCES += proxview_tests.cpp ../src/config.cpp ../src/poller.cpp ../src/snapshot.cpp ../src/theme.cpp ../src/translator.cpp
+HEADERS += ../src/backend.h ../src/config.h ../src/poller.h ../src/snapshot.h ../src/theme.h ../src/translator.h
+SOURCES += proxview_tests.cpp ../src/backend.cpp ../src/config.cpp ../src/poller.cpp ../src/snapshot.cpp ../src/theme.cpp ../src/translator.cpp
 RESOURCES += ../src/resources.qrc
